@@ -1,4 +1,12 @@
-
+Название задачи: Добавить управление правами на объекты через YAML и применение прав при релизе 
+ 
+  В YAML метаданных объекта добавить необязательный раздел grants, в котором можно указать пользователя или роль и список выдаваемых прав. 
+ 
+  Пример дополнения текущего YAML: 
+ 
+  table_schema: dds 
+  table_name: investment_expenses 
+  object_type: TABLE
   - grantee: analyst_login
     privileges:
       - SELECT

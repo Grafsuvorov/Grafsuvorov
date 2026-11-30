@@ -65,6 +65,7 @@ export default function Sidebar({
         : userProfile?.role;
   return (
     <header className="topnav">
+      {festive && <div className="holiday-header-baubles" aria-hidden="true"><span className="holiday-header-bauble holiday-header-bauble-red" /><span className="holiday-header-bauble holiday-header-bauble-gold" /><span className="holiday-header-bauble holiday-header-bauble-blue" /></div>}
       <div className="topnav-inner">
         {/* LEFT */}
         <div className="topnav-left">

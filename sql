@@ -1,22 +1,36 @@
 
- => [build 5/6] COPY . .                                                                              3.6s
- => ERROR [build 6/6] RUN npm run build                                                               1.7s
-------
- > [build 6/6] RUN npm run build:
-#6 0.339
-#6 0.339 > table-dependency-viewer@1.0.0 build
-#6 0.339 > vite build
-#6 0.339
-#6 0.596 vite v7.0.5 building for production...
-#6 0.667 transforming...
-#6 1.425 ✓ 85 modules transformed.
-#6 1.429 ✗ Build failed in 803ms
-#6 1.429 error during build:
-#6 1.429 Could not resolve "./HolidayCharacters.jsx" from "src/components/HolidayPreview.jsx"
-#6 1.429 file: /app/src/components/HolidayPreview.jsx
-#6 1.429     at getRollupError (file:///app/node_modules/rollup/dist/es/shared/parseAst.js:401:41)
-#6 1.429     at error (file:///app/node_modules/rollup/dist/es/shared/parseAst.js:397:42)
-#6 1.429     at ModuleLoader.handleInvalidResolvedId (file:///app/node_modules/rollup/dist/es/shared/node-entry.js:21442:24)
-#6 1.429     at file:///app/node_modules/rollup/dist/es/shared/node-entry.js:21402:26
-------
-failed to solve: rpc error: code = Unknown desc = process "/bin/sh -c npm run build" did not complete successfully: exit code: 1
+  - grantee: analyst_login
+    privileges:
+      - SELECT
+
+  - grantee: reporting_role
+    privileges:
+      - SELECT
+
+  - grantee: etl_writer_role
+    privileges:
+      - SELECT
+      - INSERT
+      - UPDATE
+      - DELETE
+
+grantee — имя существующего пользователя или роли в целевой базе. Отдельно разделять пользователей и роли в формате не требуется.
+
+Необходимое поведение
+
+1. При релизе определять объекты, у которых изменился YAML или связанный SQL. Для этих объектов повторно применять весь раздел grants из актуальной версии YAML — даже если сам раздел прав не менялся.
+2. Объект определять по table_schema и table_name, а не по имени файла.
+3. Выдавать права после выполнения SQL и последнего создания или пересоздания объекта. Если объект фактически создаётся загрузочным DAG, применять права после его создания в DAG.
+4. До применения проверять структуру grants, допустимость прав для типа объекта и существование получателей. Проверять необходимый доступ к схеме (USAGE).
+5. Повторное применение прав должно быть безопасным. В первой версии выполнять выдачу прав без автоматического отзыва существующих разрешений.
+6. При отсутствии grants или пустом списке сохранять текущее поведение. Существующие YAML должны оставаться рабочими.
+7. В журнал релиза выводить объект, получателя, список прав и результат. Ошибка выдачи прав должна отмечать этап релиза как неуспешный.
+
+Критерии приёмки
+
+- Пользователь и роль получают права, указанные в YAML.
+- Изменение только grants запускает применение прав.
+- Изменение только SQL также запускает повторное применение прав.
+- После пересоздания объекта права восстанавливаются.
+- Объекты вне состава изменений релиза не обрабатываются.
+- Неверная роль или недопустимое право дают понятную ошибку с указанием объекта.

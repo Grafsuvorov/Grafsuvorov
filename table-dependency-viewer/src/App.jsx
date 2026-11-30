@@ -476,7 +476,7 @@ export default function App() {
           navigate("/login");
         }}
       />
-      {holidayPreviewAllowed && theme === "holiday" && location.pathname === "/" && <HolidayPreview />}
+      {holidayPreviewAllowed && theme === "holiday" && <HolidayPreview home={location.pathname === "/"} />}
       {userProfile ? (
         <Suspense fallback={null}>
           <AdminAssistantPanel

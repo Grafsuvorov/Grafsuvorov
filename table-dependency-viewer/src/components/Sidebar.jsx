@@ -1,6 +1,5 @@
 import "../style/app.css";
 import { useNavigate } from "react-router-dom";
-import { canPreviewHolidayTheme } from "../utils/holidayTheme.js";
 import { HolidayTree } from "./HolidayPreview.jsx";
 import { HolidayBranch } from "./HolidayCharacters.jsx";
 
@@ -9,13 +8,12 @@ export default function Sidebar({
   onChangeView,
   authEnabled,
   userProfile,
-  currentTheme = "dark",
+  currentTheme = "holiday",
   onThemeChange,
   onLogout,
 }) {
   const navigate = useNavigate();
-  const holidayAllowed = canPreviewHolidayTheme(userProfile);
-  const festive = holidayAllowed && currentTheme === "holiday";
+  const festive = currentTheme === "holiday";
   const isActive = (path) => currentPath === path;
   const primaryNav = [
     { path: "/", label: "Обзор", action: () => onChangeView(null) },
@@ -117,15 +115,14 @@ export default function Sidebar({
 
         {/* RIGHT */}
         <div className="topnav-right">
-          {userProfile?.role === "admin" || holidayAllowed ? (
             <div className="theme-switch" aria-label="Переключение темы">
               <button
                 type="button"
-                className={`theme-switch-option ${currentTheme === (holidayAllowed ? "holiday" : "light") ? "active" : ""}`}
-                onClick={() => onThemeChange?.(holidayAllowed ? "holiday" : "light")}
-                aria-pressed={currentTheme === (holidayAllowed ? "holiday" : "light")}
+                className={`theme-switch-option ${currentTheme === "holiday" ? "active" : ""}`}
+                onClick={() => onThemeChange?.("holiday")}
+                aria-pressed={currentTheme === "holiday"}
               >
-                {holidayAllowed ? "✦ Новогодняя" : "Светлая"}
+                ✦ Новогодняя
               </button>
               <button
                 type="button"
@@ -136,7 +133,6 @@ export default function Sidebar({
                 Тёмная
               </button>
             </div>
-          ) : null}
           {authEnabled && userProfile && (
             <>
             <button

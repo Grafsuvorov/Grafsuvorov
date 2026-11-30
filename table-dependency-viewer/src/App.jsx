@@ -6,7 +6,7 @@ import "./style/app.css";
 
 import Sidebar from "./components/Sidebar.jsx";
 import HolidayPreview from "./components/HolidayPreview.jsx";
-import { canPreviewHolidayTheme, resolveAppTheme, HOLIDAY_THEME_KEY } from "./utils/holidayTheme.js";
+import { resolveAppTheme, HOLIDAY_THEME_KEY } from "./utils/holidayTheme.js";
 import "./style/holiday.css";
 import GlobalHoverLabel from "./components/GlobalHoverLabel.jsx";
 import PageLoader from "./components/ui/PageLoader.jsx";
@@ -49,7 +49,6 @@ const AUTH_ENABLED = import.meta.env.VITE_AUTH_ENABLED === "true";
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 const TOKEN_KEY = "tdv_access_token";
 const USER_KEY = "tdv_user_profile";
-const THEME_KEY = "tdv_theme";
 
 export default function App() {
   const location = useLocation();
@@ -68,24 +67,15 @@ export default function App() {
     }
   });
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [themePreference, setThemePreference] = useState(() => {
-    if (typeof window === "undefined") return "dark";
-    const saved = window.localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-    return "dark";
-  });
-
-  const [holidayPreference, setHolidayPreference] = useState(() => localStorage.getItem(HOLIDAY_THEME_KEY) || "dark");
-  const holidayPreviewAllowed = canPreviewHolidayTheme(userProfile);
-  const theme = resolveAppTheme(holidayPreviewAllowed ? holidayPreference : themePreference, userProfile);
-  const changeTheme = (value) => {
-    if (holidayPreviewAllowed) setHolidayPreference(value === "holiday" ? "holiday" : "dark");
-    else setThemePreference(value === "light" ? "light" : "dark");
-  };
+  const [themePreference, setThemePreference] = useState(() =>
+    resolveAppTheme(localStorage.getItem(HOLIDAY_THEME_KEY))
+  );
+  const theme = resolveAppTheme(themePreference);
+  const changeTheme = (value) => setThemePreference(resolveAppTheme(value));
 
   useEffect(() => {
-    localStorage.setItem(HOLIDAY_THEME_KEY, holidayPreference);
-  }, [holidayPreference]);
+    localStorage.setItem(HOLIDAY_THEME_KEY, theme);
+  }, [theme]);
 
   useEffect(() => {
     if (!AUTH_ENABLED) return;
@@ -127,9 +117,8 @@ export default function App() {
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme === "light" ? "light" : "dark";
-    if (!holidayPreviewAllowed) window.localStorage.setItem(THEME_KEY, theme);
-  }, [theme, holidayPreviewAllowed]);
+    document.documentElement.style.colorScheme = "dark";
+  }, [theme]);
 
   const normalizeFqn = useCallback((value) => {
     if (typeof value !== "string") return null;
@@ -476,7 +465,7 @@ export default function App() {
           navigate("/login");
         }}
       />
-      {holidayPreviewAllowed && theme === "holiday" && <HolidayPreview home={location.pathname === "/"} />}
+      {theme === "holiday" && <HolidayPreview home={location.pathname === "/"} />}
       {userProfile ? (
         <Suspense fallback={null}>
           <AdminAssistantPanel

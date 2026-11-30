@@ -5,6 +5,9 @@ import "./index.css";
 import "./style/app.css";
 
 import Sidebar from "./components/Sidebar.jsx";
+import HolidayPreview from "./components/HolidayPreview.jsx";
+import { canPreviewHolidayTheme, resolveAppTheme, HOLIDAY_THEME_KEY } from "./utils/holidayTheme.js";
+import "./style/holiday.css";
 import GlobalHoverLabel from "./components/GlobalHoverLabel.jsx";
 import PageLoader from "./components/ui/PageLoader.jsx";
 import { sendAuditEvent } from "./utils/audit.js";
@@ -65,12 +68,24 @@ export default function App() {
     }
   });
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [theme, setTheme] = useState(() => {
+  const [themePreference, setThemePreference] = useState(() => {
     if (typeof window === "undefined") return "dark";
     const saved = window.localStorage.getItem(THEME_KEY);
     if (saved === "light" || saved === "dark") return saved;
     return "dark";
   });
+
+  const [holidayPreference, setHolidayPreference] = useState(() => localStorage.getItem(HOLIDAY_THEME_KEY) || "dark");
+  const holidayPreviewAllowed = canPreviewHolidayTheme(userProfile);
+  const theme = resolveAppTheme(holidayPreviewAllowed ? holidayPreference : themePreference, userProfile);
+  const changeTheme = (value) => {
+    if (holidayPreviewAllowed) setHolidayPreference(value === "holiday" ? "holiday" : "dark");
+    else setThemePreference(value === "light" ? "light" : "dark");
+  };
+
+  useEffect(() => {
+    localStorage.setItem(HOLIDAY_THEME_KEY, holidayPreference);
+  }, [holidayPreference]);
 
   useEffect(() => {
     if (!AUTH_ENABLED) return;
@@ -112,15 +127,9 @@ export default function App() {
   useEffect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-    window.localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (userProfile?.role !== "admin" && theme !== "dark") {
-      setTheme("dark");
-    }
-  }, [theme, userProfile?.role]);
+    document.documentElement.style.colorScheme = theme === "light" ? "light" : "dark";
+    if (!holidayPreviewAllowed) window.localStorage.setItem(THEME_KEY, theme);
+  }, [theme, holidayPreviewAllowed]);
 
   const normalizeFqn = useCallback((value) => {
     if (typeof value !== "string") return null;
@@ -453,7 +462,7 @@ export default function App() {
         authEnabled={AUTH_ENABLED}
         userProfile={userProfile}
         currentTheme={theme}
-        onThemeChange={setTheme}
+        onThemeChange={changeTheme}
         onLogout={() => {
           if (AUTH_ENABLED && authToken) {
             fetch(`${API_BASE}/auth/logout`, { method: "POST", keepalive: true }).catch(() => {});
@@ -467,6 +476,7 @@ export default function App() {
           navigate("/login");
         }}
       />
+      {holidayPreviewAllowed && theme === "holiday" && location.pathname === "/" && <HolidayPreview />}
       {userProfile ? (
         <Suspense fallback={null}>
           <AdminAssistantPanel

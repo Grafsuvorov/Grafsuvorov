@@ -1,5 +1,7 @@
 import "../style/app.css";
 import { useNavigate } from "react-router-dom";
+import { canPreviewHolidayTheme } from "../utils/holidayTheme.js";
+import { HolidayTree } from "./HolidayPreview.jsx";
 
 export default function Sidebar({
   currentPath,
@@ -11,6 +13,8 @@ export default function Sidebar({
   onLogout,
 }) {
   const navigate = useNavigate();
+  const holidayAllowed = canPreviewHolidayTheme(userProfile);
+  const festive = holidayAllowed && currentTheme === "holiday";
   const isActive = (path) => currentPath === path;
   const primaryNav = [
     { path: "/", label: "Обзор", action: () => onChangeView(null) },
@@ -65,7 +69,7 @@ export default function Sidebar({
         {/* LEFT */}
         <div className="topnav-left">
           <div className="topnav-brand">
-            <div className="topnav-brand-mark">DW</div>
+            <div className="topnav-brand-mark">{festive ? <HolidayTree className="holiday-brand-tree" /> : "DW"}</div>
             <div className="topnav-brand-copy">
               <div className="topnav-brand-title">DWH Контроль</div>
               <div className="topnav-brand-subtitle">операционная панель платформы</div>
@@ -111,19 +115,21 @@ export default function Sidebar({
 
         {/* RIGHT */}
         <div className="topnav-right">
-          {userProfile?.role === "admin" ? (
+          {userProfile?.role === "admin" || holidayAllowed ? (
             <div className="theme-switch" aria-label="Переключение темы">
               <button
                 type="button"
-                className={`theme-switch-option ${currentTheme === "light" ? "active" : ""}`}
-                onClick={() => onThemeChange?.("light")}
+                className={`theme-switch-option ${currentTheme === (holidayAllowed ? "holiday" : "light") ? "active" : ""}`}
+                onClick={() => onThemeChange?.(holidayAllowed ? "holiday" : "light")}
+                aria-pressed={currentTheme === (holidayAllowed ? "holiday" : "light")}
               >
-                Светлая
+                {holidayAllowed ? "✦ Новогодняя" : "Светлая"}
               </button>
               <button
                 type="button"
                 className={`theme-switch-option ${currentTheme === "dark" ? "active" : ""}`}
                 onClick={() => onThemeChange?.("dark")}
+                aria-pressed={currentTheme === "dark"}
               >
                 Тёмная
               </button>

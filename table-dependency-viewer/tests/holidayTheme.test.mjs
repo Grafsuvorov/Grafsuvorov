@@ -19,3 +19,10 @@ test('holiday preference never carries over to another account or logged out pag
   assert.equal(resolveAppTheme('light', { role: 'admin', email: 'other@rusal.com' }), 'light');
   assert.equal(resolveAppTheme('light', { role: 'analyst' }), 'dark');
 });
+
+test('greeting says upcoming before January and Happy New Year in January', async () => {
+  const { holidayGreeting } = await import('../src/utils/holidayTheme.js');
+  assert.equal(holidayGreeting(new Date(2026, 10, 30)), 'С наступающим!');
+  assert.equal(holidayGreeting(new Date(2026, 11, 31)), 'С наступающим!');
+  assert.equal(holidayGreeting(new Date(2027, 0, 1)), 'С Новым годом!');
+});

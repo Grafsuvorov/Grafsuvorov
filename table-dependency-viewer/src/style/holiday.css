@@ -120,3 +120,24 @@ html[data-theme="holiday"] .nav-secondary button.active { color: #fff2c6; backgr
   .holiday-grinch-card { bottom: 90px; left: 16px; }
 }
 @media (max-width: 380px) { .holiday-gift-button span { display: none; } .holiday-preview h2 { font-size: 26px; } }
+
+.holiday-load-feedback { position: fixed; z-index: 76; right: 24px; bottom: 88px; display: flex; align-items: center; gap: 12px; width: 350px; max-width: calc(100% - 32px); padding: 15px 30px 15px 12px; border: 1px solid #ffdc73; border-radius: 18px; background: linear-gradient(120deg,#4c264f,#203c6a); box-shadow: 0 12px 45px #040c3590; animation: holiday-feedback-in .25s ease-out; }
+.holiday-load-feedback strong { display: block; color: #ffe6a2; font-size: 15px; line-height: 1.3; }
+.holiday-load-feedback span { display: block; margin-top: 5px; color: #e4e9fb; font-size: 12px; line-height: 1.45; }
+.holiday-load-feedback > button { position: absolute; top: 5px; right: 7px; width: 25px; height: 25px; padding: 0; border: 0; background: transparent; color: #edf4ff; font-size: 23px; cursor: pointer; }
+.holiday-load-feedback .holiday-grinch { width: 75px; height: 90px; }
+.holiday-feedback-sleigh { width: 85px; height: 60px; flex-shrink: 0; }
+.holiday-load-failed { border-color: #abdc69; background: linear-gradient(120deg,#22483e,#213550); }
+.holiday-load-failed strong { color: #dcffa4; }
+@keyframes holiday-feedback-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.holiday-sleigh-game { background: #162c55; border-color: #ffd36a55; }
+.holiday-sleigh-game .section-subtitle { color: #ffe8a4; }
+.holiday-sleigh-game .dev-meta-game-track { height: 160px; background: radial-gradient(circle at 82% 25%,#fff9cf 0 13px,#ffe9a314 14px 25px,transparent 26px),linear-gradient(180deg,#183461,#273469 72%,#5e80a3); cursor: pointer; touch-action: manipulation; }
+.holiday-sleigh-game .dev-meta-game-skyline { height: 60px; opacity: .6; bottom: 16px; background: repeating-linear-gradient(135deg,transparent 0 18px,#163e4c 19px 35px,transparent 36px 52px); }
+.holiday-sleigh-game .dev-meta-game-runner { width: 48px; height: 31px; background: transparent; box-shadow: none; border-radius: 0; transform: none; }
+.holiday-sleigh-game .dev-meta-game-runner svg { width: 50px; height: 34px; position: absolute; bottom: 0; left: -3px; overflow: visible; }
+.holiday-sleigh-game .dev-meta-game-entity { padding: 0; background: transparent; box-shadow: none; font-size: 27px; letter-spacing: 0; }
+.holiday-sleigh-game .dev-meta-game-ground { background: #eef8ff; height: 14px; border-top: 2px solid #c6e6ff; box-shadow: 0 -3px 12px #dceeff40; }
+.holiday-game-jump { padding: 7px 13px; border: 1px solid #ffe18a; border-radius: 8px; color: #3b2506; background: #ffe18a; font: inherit; font-size: 12px; cursor: pointer; touch-action: manipulation; }
+@media (max-width: 700px) { .holiday-load-feedback { right: 16px; } .holiday-sleigh-game .dev-meta-game-head { flex-wrap: wrap; } .holiday-sleigh-game .dev-meta-game-stats { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .holiday-load-feedback { animation: none; } }

@@ -1,4 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Grinch } from './HolidayCharacters.jsx';
+import HolidayLoadFeedback from './HolidayLoadFeedback.jsx';
+import { holidayGreeting } from '../utils/holidayTheme.js';
 
 export function HolidayTree({ className = '' }) {
   const id = useId().replaceAll(':', '');
@@ -24,23 +27,6 @@ export function HolidayTree({ className = '' }) {
   </svg>;
 }
 
-function Grinch() {
-  return <svg viewBox="0 0 180 190" fill="none" aria-hidden="true" className="holiday-grinch">
-    <path d="M37 89 23 79 41 77 36 62 56 69Q91 49 130 69L149 62 144 79 159 85 146 96Q147 145 93 161 39 145 37 89Z" fill="#8cd438"/>
-    <path d="M53 73Q87 44 133 73L153 43Q130 9 78 19 59 23 53 73Z" fill="#eb3755"/>
-    <path d="M133 22q21 0 23 25" stroke="#eb3755" strokeWidth="14" strokeLinecap="round"/>
-    <circle cx="157" cy="48" r="11" fill="#fff6e5"/>
-    <path d="M51 71Q93 52 135 72" stroke="#fff6e5" strokeWidth="14" strokeLinecap="round"/>
-    <path d="m51 91 26 7-18 5M128 91l-27 7 19 5" stroke="#255628" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
-    <path d="M54 106q12-9 24 0-7 16-20 6M102 106q12-9 24 0-8 16-20 5" fill="#ffe880"/>
-    <ellipse cx="70" cy="108" rx="3" ry="5" fill="#274128"/><ellipse cx="112" cy="108" rx="3" ry="5" fill="#274128"/>
-    <path d="M86 118q6-5 12 0l-6 5Z" fill="#4c9b2b"/>
-    <path d="M54 124q38 31 75-4-17 37-54 17" stroke="#336e2a" strokeWidth="3" strokeLinecap="round"/>
-    <path d="m49 119 5 7 7-5M125 118l6 4 5-8" stroke="#336e2a" strokeWidth="2.5" strokeLinecap="round"/>
-    <path d="M54 171q37-29 75 0l9 19H45Z" fill="#eb3755"/><path d="m60 165 9 9 9-11 14 13 13-13 10 10 10-8" stroke="#fff6e5" strokeWidth="9" strokeLinecap="round"/>
-  </svg>;
-}
-
 export default function HolidayPreview({ home = false }) {
   const [snow, setSnow] = useState(() => localStorage.getItem('tdv_holiday_snow') !== 'off');
   const [grinchOpen, setGrinchOpen] = useState(false);
@@ -53,11 +39,12 @@ export default function HolidayPreview({ home = false }) {
     return () => window.removeEventListener('keydown', close);
   }, [grinchOpen]);
   return <>
+    <HolidayLoadFeedback />
     {snow && <div className="holiday-snow" aria-hidden="true">{Array.from({length:90},(_,i)=><i key={i} className={i%7===0?'holiday-snowflake':''} style={{'--x':`${(i*37+3)%100}%`,'--rest':`${(i*23)%100}%`,'--delay':`${-i*1.7}s`,'--duration':`${10+i%14}s`,'--size':`${2+i%5}px`,'--drift':`${i%2===0?45:-65}px`}}>{i%7===0?'❄':null}</i>)}</div>}
     <section className={`holiday-preview ${home?'holiday-preview-home':''}`} aria-label="Новогоднее оформление">
       <div className="holiday-preview-copy">
         <span className="holiday-preview-year">✦ {new Date().getMonth()===0?new Date().getFullYear():new Date().getFullYear()+1}</span>
-        <h2>С Новым годом!</h2>
+        <h2>{holidayGreeting()}</h2>
         <div className="holiday-preview-controls">
           <button type="button" className="holiday-snow-toggle" aria-pressed={snow} onClick={()=>setSnow(value=>{localStorage.setItem('tdv_holiday_snow',value?'off':'on');return !value;})}>❄ Снег {snow?'вкл':'выкл'}</button>
           <button type="button" ref={giftRef} className="holiday-gift-button" aria-label="Открыть подарок" aria-expanded={grinchOpen} onClick={()=>{setReturned(false);setGrinchOpen(true);}}>🎁 <span>Это тебе</span></button>

@@ -10,3 +10,7 @@ export function resolveAppTheme(preference, profile) {
   if (canPreviewHolidayTheme(profile)) return preference === 'holiday' || preference === 'light' ? 'holiday' : 'dark';
   return profile?.role === 'admin' && preference === 'light' ? 'light' : 'dark';
 }
+
+export function holidayGreeting(date = new Date()) {
+  return date.getMonth() === 0 ? 'С Новым годом!' : 'С наступающим!';
+}

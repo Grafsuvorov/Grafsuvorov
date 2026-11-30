@@ -2,6 +2,7 @@ import "../style/app.css";
 import { useNavigate } from "react-router-dom";
 import { canPreviewHolidayTheme } from "../utils/holidayTheme.js";
 import { HolidayTree } from "./HolidayPreview.jsx";
+import { HolidayBranch } from "./HolidayCharacters.jsx";
 
 export default function Sidebar({
   currentPath,
@@ -65,7 +66,6 @@ export default function Sidebar({
         : userProfile?.role;
   return (
     <header className="topnav">
-      {festive && <div className="holiday-header-baubles" aria-hidden="true"><span className="holiday-header-bauble holiday-header-bauble-red" /><span className="holiday-header-bauble holiday-header-bauble-gold" /><span className="holiday-header-bauble holiday-header-bauble-blue" /></div>}
       <div className="topnav-inner">
         {/* LEFT */}
         <div className="topnav-left">
@@ -75,6 +75,7 @@ export default function Sidebar({
               <div className="topnav-brand-title">DWH Контроль</div>
               <div className="topnav-brand-subtitle">операционная панель платформы</div>
             </div>
+            {festive && <div className="holiday-brand-sprig" aria-hidden="true"><HolidayBranch /></div>}
           </div>
 
           <nav className="topnav-nav">

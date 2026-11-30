@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { HolidaySleigh } from "./HolidayCharacters.jsx";
+import HolidaySleighGame from "./HolidaySleighGame.jsx";
 
 export default function DagLoadingMiniGame({ active }) {
   const [festive, setFestive] = useState(() => document.documentElement.dataset.theme === "holiday");
@@ -8,6 +8,10 @@ export default function DagLoadingMiniGame({ active }) {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => observer.disconnect();
   }, []);
+  return festive ? <HolidaySleighGame active={active} /> : <PipelineLoadingMiniGame active={active} />;
+}
+
+function PipelineLoadingMiniGame({ active }) {
   const trackRef = useRef(null);
   const frameRef = useRef(null);
   const lastFrameTimeRef = useRef(0);
@@ -37,21 +41,14 @@ export default function DagLoadingMiniGame({ active }) {
 
   const spawnEntity = (trackWidth, currentScore) => {
     const spawnX = trackWidth + 24;
-    const hazardPool = festive ? [
-      { kind: "hazard", variant: "snowman", label: "⛄", width: 32, height: 40, y: 14 },
-      { kind: "hazard", variant: "fir", label: "🎄", width: 36, height: 46, y: 14 },
-      { kind: "hazard", variant: "ice", label: "🧊", width: 32, height: 28, y: 14 },
-    ] : [
+    const hazardPool = [
       { kind: "hazard", variant: "error", label: "ERROR", width: 64, height: 32, y: 14 },
       { kind: "hazard", variant: "sql", label: "SQL", width: 58, height: 26, y: 14 },
       { kind: "hazard", variant: "warning", label: "WARN", width: 52, height: 36, y: 14 },
       { kind: "hazard", variant: "null", label: "NULL", width: 46, height: 24, y: 66 },
       { kind: "hazard", variant: "proxy", label: "407", width: 48, height: 48, y: 24 },
     ];
-    const bonusPool = festive ? [
-      { kind: "collectible", variant: "present", label: "🎁", width: 26, height: 26, y: 60 },
-      { kind: "collectible", variant: "star", label: "⭐", width: 25, height: 25, y: 88 },
-    ] : [
+    const bonusPool = [
       { kind: "collectible", variant: "cache", label: "C", width: 24, height: 24, y: 88 },
       { kind: "collectible", variant: "ok", label: "+", width: 22, height: 22, y: 60 },
       { kind: "collectible", variant: "rows", label: "R", width: 26, height: 26, y: 98 },
@@ -118,17 +115,6 @@ export default function DagLoadingMiniGame({ active }) {
     }
     const onKeyDown = (event) => {
       if (event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || "")) return;
-      if (festive) {
-        const tracks = [...document.querySelectorAll(".holiday-sleigh-game .dev-meta-game-track")].filter(track => {
-          const rect = track.getBoundingClientRect();
-          return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
-        });
-        const selected = tracks.find(track => track === document.activeElement) || tracks[0];
-        if (selected !== trackRef.current) return;
-        // Arrows work immediately; Space keeps its normal behavior on buttons.
-        if (event.code === "Space" && document.activeElement !== trackRef.current) return;
-        if (event.repeat && ["Space", "ArrowUp", "ArrowRight"].includes(event.code)) { event.preventDefault(); return; }
-      }
       if (event.code === "Space" || event.code === "ArrowUp") {
         event.preventDefault();
         triggerJump();
@@ -139,7 +125,7 @@ export default function DagLoadingMiniGame({ active }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [active, festive]);
+  }, [active]);
 
   useEffect(() => {
     if (!active) {
@@ -181,7 +167,7 @@ export default function DagLoadingMiniGame({ active }) {
 
         const runnerBox = {
           left: 34,
-          right: festive ? 78 : 62,
+          right: 62,
           bottom: 14 + currentState.runnerY,
           top: 14 + currentState.runnerY + 28,
         };
@@ -232,34 +218,32 @@ export default function DagLoadingMiniGame({ active }) {
         frameRef.current = null;
       }
     };
-  }, [active, festive]);
+  }, [active]);
 
   if (!active) return null;
 
   return (
-    <div className={`dev-meta-game ${festive ? "holiday-sleigh-game" : ""}`}>
+    <div className="dev-meta-game">
       <div className="dev-meta-game-head">
         <div>
-          <div className="section-subtitle">{festive ? "Заезд на санях" : "Pipeline Hopper"}</div>
-          <div className="muted">{festive ? "↑ — прыжок, → — рывок. Собирай подарки!" : "Пробел или стрелка вверх. Есть двойной прыжок."}</div>
+          <div className="section-subtitle">Pipeline Hopper</div>
+          <div className="muted">Пробел или стрелка вверх. Есть двойной прыжок.</div>
         </div>
         <div className="dev-meta-game-stats">
           <div className="dev-meta-game-score">Очки: {gameState.score}</div>
-          <div className="dev-meta-game-score">{festive ? "Подарки" : "Пакеты"}: {gameState.packets}</div>
+          <div className="dev-meta-game-score">Пакеты: {gameState.packets}</div>
           <div className="dev-meta-game-score">Рекорд: {Math.floor(gameState.bestScore)}</div>
         </div>
       </div>
-      <div className="dev-meta-game-track" ref={trackRef} tabIndex={festive ? 0 : undefined}
-        role={festive ? "group" : undefined} aria-label={festive ? "Сани: пробел или стрелка вверх — прыжок" : undefined}
-        onPointerDown={festive ? () => { trackRef.current?.focus(); triggerJump(); } : undefined}>
+      <div className="dev-meta-game-track" ref={trackRef}>
         <div className="dev-meta-game-skyline" />
         <div className="dev-meta-game-runner" style={{ bottom: `${gameState.runnerY + 14}px` }}>
-          {festive ? <HolidaySleigh /> : <><span className="dev-meta-game-runner-face">
+          <span className="dev-meta-game-runner-face">
             <span className="dev-meta-game-runner-eye" />
             <span className="dev-meta-game-runner-eye" />
           </span>
           <span className="dev-meta-game-runner-leg dev-meta-game-runner-leg-left" />
-          <span className="dev-meta-game-runner-leg dev-meta-game-runner-leg-right" /></>}
+          <span className="dev-meta-game-runner-leg dev-meta-game-runner-leg-right" />
         </div>
         {gameState.entities.map((entity) => (
           <div
@@ -279,14 +263,13 @@ export default function DagLoadingMiniGame({ active }) {
       </div>
       {gameState.crashed ? (
         <div className="dev-meta-game-footer">
-          {festive && <span>Сугроб! Загрузка продолжается.</span>}
-          <button type="button" className="btn btn-secondary" onClick={resetGame}>
+          <button className="btn btn-secondary" onClick={resetGame}>
             Еще раз
           </button>
         </div>
       ) : (
         <div className="dev-meta-game-footer">
-          {festive ? <button type="button" className="holiday-game-jump" onClick={() => { trackRef.current?.focus(); triggerJump(); }}>Прыжок ↑</button> : <span>Прыжок: пробел или стрелка вверх.</span>}
+          <span>Прыжок: пробел или стрелка вверх.</span>
           <span className="muted">Игра скрывается сама после завершения загрузки.</span>
         </div>
       )}

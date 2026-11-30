@@ -27,54 +27,47 @@ export function HolidayTree({ className = '' }) {
   </svg>;
 }
 
-function HolidayGrinchPeek({ suppressed }) {
+function HolidayGrinchPeek({ suppressed, onOpenGift }) {
   const [visible, setVisible] = useState(false);
   const shown = useRef(false);
-  const edge = useRef(null);
+  const controls = useRef({});
+  const holding = useRef({ pointer: false, focus: false });
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let appearTimer, hideTimer, disposed = false, appeared = false;
     const clear = () => { window.clearTimeout(appearTimer); window.clearTimeout(hideTimer); };
-    const conceal = () => { shown.current = false; setVisible(false); };
-    const schedule = () => {
+    const conceal = () => { shown.current = false; holding.current = { pointer: false, focus: false }; setVisible(false); };
+    const later = () => {
       clear();
       if (disposed || suppressed || motion.matches || document.hidden) return;
-      const delay = appeared ? 90000 + Math.random() * 60000 : 35000 + Math.random() * 20000;
       appearTimer = window.setTimeout(() => {
         if (disposed || document.hidden || motion.matches) return;
-        appeared = true;
-        shown.current = true;
-        setVisible(true);
-        hideTimer = window.setTimeout(() => { conceal(); schedule(); }, 6500);
-      }, delay);
+        appeared = true; shown.current = true; setVisible(true); autoHide();
+      }, appeared ? 90000 + Math.random() * 60000 : 35000 + Math.random() * 20000);
     };
-    const hide = () => { if (shown.current) { conceal(); schedule(); } };
-    const pointer = (event) => {
-      if (!shown.current) return;
-      const rect = edge.current?.getBoundingClientRect();
-      if (rect && event.clientX < rect.right + 20 && event.clientY > rect.top - 20 && event.clientY < rect.bottom + 20) hide();
+    const hide = () => { if (shown.current) { conceal(); later(); } };
+    const autoHide = () => {
+      window.clearTimeout(hideTimer);
+      if (shown.current && !holding.current.pointer && !holding.current.focus) hideTimer = window.setTimeout(hide, 10000);
     };
-    const escape = (event) => { if (event.key === 'Escape') hide(); };
-    const restart = () => { clear(); conceal(); schedule(); };
-    conceal();
-    schedule();
-    window.addEventListener('pointermove', pointer, { passive: true });
-    window.addEventListener('pointerdown', hide, { passive: true });
-    window.addEventListener('keydown', escape);
-    document.addEventListener('visibilitychange', restart);
-    motion.addEventListener('change', restart);
+    controls.current = { hide, autoHide };
+    const escape = event => { if (event.key === 'Escape') hide(); };
+    const restart = () => { clear(); conceal(); later(); };
+    conceal(); later();
+    window.addEventListener('keydown', escape); document.addEventListener('visibilitychange', restart); motion.addEventListener('change', restart);
     return () => {
-      disposed = true;
-      shown.current = false;
-      clear();
-      window.removeEventListener('pointermove', pointer);
-      window.removeEventListener('pointerdown', hide);
-      window.removeEventListener('keydown', escape);
-      document.removeEventListener('visibilitychange', restart);
-      motion.removeEventListener('change', restart);
+      disposed = true; shown.current = false; clear(); controls.current = {};
+      window.removeEventListener('keydown', escape); document.removeEventListener('visibilitychange', restart); motion.removeEventListener('change', restart);
     };
   }, [suppressed]);
-  return <div ref={edge} className="holiday-grinch-peek" data-visible={visible ? 'true' : 'false'} aria-hidden="true"><Grinch /><span className="holiday-peek-fingers" /></div>;
+  if (!visible) return null;
+  const hold = (type, value) => { holding.current[type] = value; controls.current.autoHide?.(); };
+  return <aside className="holiday-grinch-visit" aria-label="Пасхалка с Гринчем"
+    onPointerEnter={() => hold('pointer', true)} onPointerLeave={() => hold('pointer', false)}
+    onFocusCapture={() => hold('focus', true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) hold('focus', false); }}>
+    <Grinch /><div><strong>Пс-с…</strong><p>Только не открывай подарок.</p><button type="button" className="holiday-visit-gift" onClick={onOpenGift}>А я открою 🎁</button></div>
+    <button type="button" className="holiday-visit-close" aria-label="Спрятать Гринча" onClick={() => controls.current.hide?.()}>×</button>
+  </aside>;
 }
 
 export default function HolidayPreview({ home = false }) {
@@ -90,7 +83,7 @@ export default function HolidayPreview({ home = false }) {
   }, [grinchOpen]);
   return <>
     <HolidayLoadFeedback />
-    <HolidayGrinchPeek suppressed={grinchOpen} />
+    <HolidayGrinchPeek suppressed={grinchOpen} onOpenGift={() => { setReturned(false); setGrinchOpen(true); }} />
     {snow && <div className="holiday-snow" aria-hidden="true">{Array.from({length:90},(_,i)=><i key={i} className={i%7===0?'holiday-snowflake':''} style={{'--x':`${(i*37+3)%100}%`,'--rest':`${(i*23)%100}%`,'--delay':`${-i*1.7}s`,'--duration':`${10+i%14}s`,'--size':`${2+i%5}px`,'--drift':`${i%2===0?45:-65}px`}}>{i%7===0?'❄':null}</i>)}</div>}
     <section className={`holiday-preview ${home?'holiday-preview-home':''}`} aria-label="Новогоднее оформление">
       <div className="holiday-preview-copy">

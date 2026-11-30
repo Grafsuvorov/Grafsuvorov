@@ -1,3 +1,5 @@
+4Warning: Don’t paste code into the DevTools Console that you don’t understand or haven’t reviewed yourself. This could allow attackers to steal your identity or take control of your computer. Type "allow pasting" below and press Enter to allow pasting.
+
 (async () => { 
     const requests = performance.getEntriesByType("resource") 
       .filter(r => r.name.includes("/api/admin/prototype-review/run-status/")); 

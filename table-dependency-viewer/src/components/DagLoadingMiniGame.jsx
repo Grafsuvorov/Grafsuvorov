@@ -118,7 +118,17 @@ export default function DagLoadingMiniGame({ active }) {
     }
     const onKeyDown = (event) => {
       if (event.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || "")) return;
-      if (festive && document.activeElement !== trackRef.current) return;
+      if (festive) {
+        const tracks = [...document.querySelectorAll(".holiday-sleigh-game .dev-meta-game-track")].filter(track => {
+          const rect = track.getBoundingClientRect();
+          return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+        });
+        const selected = tracks.find(track => track === document.activeElement) || tracks[0];
+        if (selected !== trackRef.current) return;
+        // Arrows work immediately; Space keeps its normal behavior on buttons.
+        if (event.code === "Space" && document.activeElement !== trackRef.current) return;
+        if (event.repeat && ["Space", "ArrowUp", "ArrowRight"].includes(event.code)) { event.preventDefault(); return; }
+      }
       if (event.code === "Space" || event.code === "ArrowUp") {
         event.preventDefault();
         triggerJump();
@@ -231,7 +241,7 @@ export default function DagLoadingMiniGame({ active }) {
       <div className="dev-meta-game-head">
         <div>
           <div className="section-subtitle">{festive ? "Заезд на санях" : "Pipeline Hopper"}</div>
-          <div className="muted">{festive ? "Собирай подарки. Нажми на поле или кнопку прыжка." : "Пробел или стрелка вверх. Есть двойной прыжок."}</div>
+          <div className="muted">{festive ? "↑ — прыжок, → — рывок. Собирай подарки!" : "Пробел или стрелка вверх. Есть двойной прыжок."}</div>
         </div>
         <div className="dev-meta-game-stats">
           <div className="dev-meta-game-score">Очки: {gameState.score}</div>

@@ -1,4 +1,4 @@
-/* Personal Christmas preview: cranberry, midnight blue, gold and evergreen. */
+/* Christmas theme: cranberry, midnight blue, gold and evergreen. */
 html[data-theme="holiday"] {
   --bg: #101b43;
   --bg-page: radial-gradient(ellipse at 0% 0%, #952e6666, transparent 47%), radial-gradient(ellipse at 100% 35%, #245bc85c, transparent 60%), #101b43;
@@ -82,8 +82,8 @@ html[data-theme="holiday"] .nav-secondary button.active { color: #fff2c6; backgr
 .holiday-bauble-red { background: radial-gradient(circle at 32% 28%, #ffa0b7, #ed3a69 45%, #a41441); right: 26px; top: 38px; }
 .holiday-bauble-gold { background: radial-gradient(circle at 32% 28%, #fff4c6, #ffcc58 45%, #c17b1b); right: 82px; top: 12px; width: 22px; height: 22px; }
 .holiday-snow { position: fixed; z-index: 55; inset: 0; overflow: hidden; pointer-events: none; contain: strict; }
-.holiday-snow i { position: absolute; top: -28px; left: var(--x); width: var(--size); height: var(--size); border-radius: 50%; background: #fff; opacity: .65; box-shadow: 0 0 4px #b6deff70; animation: holiday-snowfall var(--duration) var(--delay) linear infinite; }
-.holiday-snow i:nth-child(3n) { opacity: .3; filter: blur(1px); }
+.holiday-snow i { position: absolute; top: -28px; left: var(--x); width: var(--size); height: var(--size); border-radius: 50%; background: #fff; opacity: .65; animation: holiday-snowfall var(--duration) var(--delay) linear infinite; }
+.holiday-snow i:nth-child(3n) { opacity: .3; }
 .holiday-snow i.holiday-snowflake { width: 20px; height: 20px; border-radius: 0; color: #e5f3ff; font-size: 16px; line-height: 20px; font-style: normal; background: transparent; box-shadow: none; opacity: .5; }
 @keyframes holiday-snowfall { from { transform: translate3d(0,-28px,0) rotate(0); } to { transform: translate3d(var(--drift),calc(100dvh + 60px),0) rotate(130deg); } }
 .holiday-tree-light { animation: holiday-light 3s ease-in-out infinite alternate; }
@@ -116,7 +116,7 @@ html[data-theme="holiday"] .nav-secondary button.active { color: #fff2c6; backgr
   .holiday-preview-controls { gap: 6px; }
   .holiday-preview-art .holiday-scene-halo { width: 120px; height: 140px; }
   .holiday-hanging-bauble { display: none; }
-  .holiday-snow i:nth-child(n+49) { display: none; }
+  .holiday-snow i:nth-child(n+19) { display: none; }
   .holiday-grinch-card { bottom: 90px; left: 16px; }
 }
 @media (max-width: 380px) { .holiday-gift-button span { display: none; } .holiday-preview h2 { font-size: 26px; } }
@@ -185,3 +185,19 @@ html[data-theme="holiday"] .container > :is(.cc-surface, .cc-hero, .card)::befor
   .holiday-preview h2 { width: 230px; max-width: calc(100vw - 100px); font-size: 25px; }
 }
 @media (prefers-reduced-motion: reduce) { .holiday-brand-sprig:hover .holiday-sprig-ornament { animation: none; } .holiday-grinch-visit { animation: none; } }
+
+/* Avoid continuously compositing translucent blurred panels over moving snow. */
+html[data-theme="holiday"] .topnav { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.holiday-snow[data-paused="true"] i { animation-play-state: paused; }
+.holiday-snow-toggle:disabled { opacity: .5; cursor: default; }
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-tree-light,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-sprig-ornament,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-load-feedback,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-grinch-visit { animation: none; }
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-tree,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-star,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .topnav::before,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .container > :is(.cc-surface, .cc-hero, .card)::before { filter: none; }
+html[data-theme="holiday"][data-holiday-motion="reduced"] .app-container *,
+html[data-theme="holiday"][data-holiday-motion="reduced"] .topnav { backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-theme="holiday"][data-holiday-motion="reduced"] .holiday-scene-halo { box-shadow: none; }

@@ -7,7 +7,7 @@ from urllib import parse as urlparse
 
 from .entity_dev_meta import _gitlab_json_request, _parse_gitlab_project
 from .gitlab_delivery import file_content, resource_exists
-from .prototype_review import build_review_execution_plan, infer_removed_table_targets
+from .prototype_review import build_review_execution_plan, infer_removed_table_targets, _registry_target_spelling
 from .prototype_review_variants import validate_common_variant_settings, entity_names
 from .prototype_review_dbt import (
     build_duplicates_model,
@@ -104,7 +104,7 @@ def publish_dbt_registry(
             continue
         registry_path = dbt_registry_path(schema_name, table_name)
         duplicates_path = dbt_duplicates_path(schema_name, table_name)
-        dbt_files[registry_path] = {"target_fqn": target_fqn, "file_path": registry_path, "file_kind": "registry", "content": build_registry_yaml({**item, "entity_names": merged_entities.get(target_fqn.lower()) or item.get("entity_names")})}
+        dbt_files[registry_path] = {"target_fqn": target_fqn, "file_path": registry_path, "file_kind": "registry", "content": build_registry_yaml({**item, "entity_names": merged_entities.get(target_fqn.lower()) or item.get("entity_names")}, source_target_fqn=_registry_target_spelling(target_fqn, model_sql or ""))}
         dbt_files[duplicates_path] = {"target_fqn": target_fqn, "file_path": duplicates_path, "file_kind": "dq_model", "key_attributes": item.get("key_attributes") or []}
         null_conditions = [str(value).strip() for value in (item.get("null_conditions") or []) if str(value).strip()]
         nulls_path = dbt_nulls_path(schema_name, table_name)

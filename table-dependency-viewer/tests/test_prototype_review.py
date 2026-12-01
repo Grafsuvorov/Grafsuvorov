@@ -1256,6 +1256,38 @@ class PrototypeReviewExecutionPlanTests(unittest.TestCase):
             with self.subTest(sql=sql):
                 self.assertTrue(prototype_review._is_clickhouse_view_sql(sql))
 
+    def test_registry_restores_source_spelling_after_target_normalization(self) -> None:
+        for name in ("SALES_PLAN", "sales_plan", "Sales_Plan"):
+            for quoted in (False, True):
+                with self.subTest(name=name, quoted=quoted):
+                    identifier = f'"{name}"' if quoted else name
+                    content = prototype_review_delivery.build_registry_yaml(
+                        {"target_fqn": "dm.sales_plan", "key_attributes": ["id"]},
+                        source_target_fqn=prototype_review._registry_target_spelling("dm.sales_plan", f"create table dm.{identifier} (id int); insert into dm.{identifier} select 1;"),
+                    )
+                    self.assertIn(f"  table_name: {name}\n", content)
+
+    def test_registry_uses_target_ddl_not_comments_helpers_or_old_spelling(self) -> None:
+        content = prototype_review_delivery.build_registry_yaml(
+            {"target_fqn": "dm.sales_plan", "key_attributes": ["id"]},
+            source_target_fqn=prototype_review._registry_target_spelling("dm.sales_plan", """-- create table dm.SALES_PLAN (id int);
+                select 'create table dm.SALES_PLAN (id int)';
+                create table dm.HELPER (id int);
+                drop table dm.SALES_PLAN;
+                create table dm.sales_plan (id int);
+            """),
+        )
+        self.assertIn("  table_name: sales_plan\n", content)
+
+    def test_registry_restores_insert_only_source_name_and_keeps_paths_normalized(self) -> None:
+        content = prototype_review_delivery.build_registry_yaml(
+            {"target_fqn": "stg./source/table", "key_attributes": ["id"]},
+            source_target_fqn=prototype_review._registry_target_spelling("stg./source/table", 'insert into stg."/SOURCE/Table" select 1;'),
+        )
+        self.assertIn("  table_name: /SOURCE/Table\n", content)
+        self.assertEqual(prototype_review_delivery.dbt_registry_path("stg", "/SOURCE/Table"),
+                         "dbt_greenplum_elt/models_metadata/stg/stg.sourcetable.yml")
+
     def test_cluster_sql_is_clickhouse_view_and_is_not_scheduled_in_dev(self) -> None:
         files = [{
             "path": "views/sales_summary.sql",
@@ -2093,7 +2125,7 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
 
 class PrototypeViewDbtDeliveryTests(unittest.TestCase):
     @staticmethod
-    def publish(items, files, existing=None):
+    def publish(items, files, existing=None, *, mode="khd"):
         requests = []
         def request(**kwargs):
             requests.append(kwargs)
@@ -2109,7 +2141,10 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
             patch.object(prototype_review_delivery, "_gitlab_json_request", side_effect=request),
         ):
             result = prototype_review_delivery.publish_dbt_registry(
-                task_id="DWH-12345", author="engineer@example.com", review_items=items, changed_files=files,
+                task_id="SDS-12345" if mode == "ohd" else "DWH-12345",
+                author="engineer@example.com", review_items=items, changed_files=files, mode=mode,
+                **({"gitlab_project": "ohd/dbt", "gitlab_token": "ohd-test-token",
+                    "gitlab_api_url": "https://ohd.example/api/v4"} if mode == "ohd" else {}),
             )
         commits = [r["payload"] for r in requests if r["path"] == "repository/commits"]
         return result, commits
@@ -2184,6 +2219,19 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
         self.assertEqual(kinds.count("registry"), 1)
         self.assertEqual(kinds.count("dq_model"), 1)
         self.assertEqual(len(commits[0]["actions"]), 4)
+
+    def test_khd_and_ohd_registry_publish_source_name_with_original_case(self):
+        for mode in ("khd", "ohd"):
+            for name in ("SALES_PLAN", "sales_plan", "Sales_Plan"):
+                with self.subTest(mode=mode, name=name):
+                    item = dict(target_fqn="dm.sales_plan", object_type="TABLE",
+                                paths=["table.sql"], key_attributes=["id"])
+                    _, commits = self.publish([item], [dict(path="table.sql", statements=[
+                        f"create table dm.{name} (id int);",
+                    ])], mode=mode)
+                    registry = next(a for a in commits[0]["actions"] if a["file_path"].endswith(".yml"))
+                    self.assertIn(f"  table_name: {name}\n", registry["content"])
+                    self.assertTrue(registry["file_path"].endswith("dm/dm.sales_plan.yml"))
 
 
 class PrototypeYamlFlagTests(unittest.TestCase):

@@ -172,11 +172,11 @@ def update_duplicates_model(content: str, key_attributes: list[Any]) -> str:
     )
 
 
-def build_registry_yaml(item: dict[str, Any]) -> str:
+def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") -> str:
     target_fqn = str(item.get("target_fqn") or "").strip()
     if "." not in target_fqn:
         raise ValueError(f"Не удалось определить schema/table для dbt registry: {target_fqn or '—'}")
-    schema_name, table_name = target_fqn.split(".", 1)
+    schema_name, table_name = (source_target_fqn or target_fqn).split(".", 1)
     unique_key = [str(value).strip() for value in (item.get("key_attributes") or []) if str(value).strip()]
     if not unique_key:
         raise ValueError(f"Для {target_fqn} не заполнен unique_key")

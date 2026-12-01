@@ -137,6 +137,25 @@ def _preserve_fqn(value: str) -> Optional[str]:
     return ".".join(cleaned_parts)
 
 
+def _registry_target_spelling(target_fqn: str, source_sql: str) -> str:
+    """Keep source spelling for dbt metadata, independently of lookup keys."""
+    identifier = r'"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*'
+    relation = rf'(?P<target>(?:{identifier})\s*\.\s*(?:{identifier}))'
+    # Prefer CREATE over DROP/INSERT when their spelling differs in one script.
+    prefixes = (
+        r'create\s+(?:or\s+replace\s+)?(?:(?:temp|temporary|unlogged)\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?',
+        r'(?:drop\s+(?:table|view)\s+(?:if\s+exists\s+)?|insert\s+into\s+|truncate\s+(?:table\s+)?)',
+    )
+    statements = [_strip_sql_comments(s) for s in _split_sql_statements(source_sql)]
+    for prefix in prefixes:
+        pattern = re.compile(rf'^\s*{prefix}{relation}', re.IGNORECASE)
+        for statement in statements:
+            match = pattern.match(statement)
+            if match and _normalize_fqn(match['target']) == _normalize_fqn(target_fqn):
+                return _preserve_fqn(match['target']) or target_fqn
+    return target_fqn
+
+
 def _split_lines_block(value: str) -> list[str]:
     return [line.strip() for line in str(value or "").splitlines() if line.strip()]
 

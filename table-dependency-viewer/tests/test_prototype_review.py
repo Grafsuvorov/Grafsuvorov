@@ -1216,6 +1216,46 @@ class ExtractSqlDependenciesTests(unittest.TestCase):
 
 
 class PrototypeReviewExecutionPlanTests(unittest.TestCase):
+    def test_greenplum_table_with_clickhouse_grant_stays_a_table(self) -> None:
+        target = "dm.transportation_metal_shipment_plan_vs_actual"
+        statements = [
+            f"drop table if exists {target} cascade",
+            f"create table if not exists {target} (dt_report date) distributed by (dt_report)",
+            f"grant on cluster '{{cluster}}' select on {target} to navigator",
+            f"insert into {target} select current_date",
+        ]
+        path = f"dm/{target}.sql"
+        targets = infer_review_targets([{
+            "path": path, "sql": ";\n".join(statements) + ";", "statements": statements,
+        }])
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0]["target_fqn"], target)
+        self.assertEqual(targets[0]["object_type"], "TABLE")
+        self.assertFalse(targets[0]["is_clickhouse_view"])
+        self.assertFalse(targets[0]["skip_dev_execution"])
+        self.assertEqual(targets[0]["execution_paths"], [path])
+
+    def test_cluster_in_comments_literals_or_other_statements_is_not_view_ddl(self) -> None:
+        for sql in [
+            "-- create view dm.v on cluster c as select 1;\ncreate table dm.t (id int);",
+            "comment on table dm.t is 'create view dm.v on cluster c as select 1';",
+            "select 'cluster', 'create view dm.v on cluster c as select 1';",
+            "create view dm.v as select 'cluster' as name;",
+            "create view dm.v as select 1; grant on cluster c select on dm.v to navigator;",
+            "create table dm.t on cluster c (id Int32);",
+        ]:
+            with self.subTest(sql=sql):
+                self.assertFalse(prototype_review._is_clickhouse_view_sql(sql))
+
+    def test_clickhouse_view_ddl_supports_comments_and_quoted_names(self) -> None:
+        for sql in [
+            'CREATE OR REPLACE VIEW "analytics"."v" ON CLUSTER c AS SELECT 1;',
+            "create view if not exists analytics.v /* deployment */ on cluster '{cluster}' as select 1;",
+            "drop view if exists analytics.v on cluster c;",
+        ]:
+            with self.subTest(sql=sql):
+                self.assertTrue(prototype_review._is_clickhouse_view_sql(sql))
+
     def test_cluster_sql_is_clickhouse_view_and_is_not_scheduled_in_dev(self) -> None:
         files = [{
             "path": "views/sales_summary.sql",

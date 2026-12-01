@@ -454,8 +454,16 @@ def _is_clickhouse_sql_path(path_value: str) -> bool:
 
 
 def _is_clickhouse_view_sql(sql_text: str) -> bool:
-    """Recognize ClickHouse view DDL even when its MR path is generic."""
-    return bool(re.search(r"\bcluster\b", _strip_sql_comments(str(sql_text or "")), re.IGNORECASE))
+    """Recognize view DDL with ON CLUSTER, not grants or literal text."""
+    identifier = r'(?:"(?:[^"]|"")*"|`[^`]+`|[\w]+)'
+    view_ddl = re.compile(
+        rf'^\s*(?:create\s+(?:or\s+replace\s+)?(?:materialized\s+)?view|drop\s+view)'
+        rf'\s+(?:if\s+(?:not\s+)?exists\s+)?{identifier}(?:\s*\.\s*{identifier})*'
+        rf'\s+on\s+cluster\b',
+        re.IGNORECASE,
+    )
+    return any(view_ddl.match(_strip_sql_comments(statement))
+               for statement in _split_sql_statements(sql_text))
 
 
 def _clickhouse_view_target(target_fqn: str) -> str:

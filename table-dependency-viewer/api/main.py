@@ -1826,7 +1826,7 @@ def _prototype_source_engine(mode):
         return
     settings = ohd_settings()
     if not settings.get("dev_database_url"):
-        raise ValueError("Для STG ОХД настройте OHD_DEV_DATABASE_URL или DBT_LOGS_DATABASE_URL")
+        raise ValueError("Для STG ОХД настройте OHD_DEV_DATABASE_URL — отдельную DEV-базу ОХД")
     source_engine = create_engine(settings["dev_database_url"], pool_pre_ping=True)
     try:
         yield source_engine

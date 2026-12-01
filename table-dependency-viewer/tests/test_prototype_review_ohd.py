@@ -22,7 +22,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
     def test_ohd_youtrack_token_is_separate_and_required_only_for_delivery(self):
         env = {"OHD_GITLAB_API_URL": "https://ohd.example/api/v4", "OHD_GITLAB_TOKEN": "ohd-git",
                "OHD_ANALYST_GITLAB_PROJECT": "ohd/analyst", "OHD_DBT_GITLAB_PROJECT": "ohd/dbt",
-               "OHD_YOUTRACK_QUEUE": "SDS", "DBT_LOGS_DATABASE_URL": "ohd-db", "YOUTRACK_TOKEN": "khd-yt"}
+               "OHD_YOUTRACK_QUEUE": "SDS", "OHD_DEV_DATABASE_URL": "ohd-db", "YOUTRACK_TOKEN": "khd-yt"}
         with patch.dict(os.environ, env, clear=True):
             settings = ohd_settings()
             self.assertEqual(settings["youtrack_token"], "")
@@ -78,7 +78,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
     def test_ohd_common_token_and_per_project_token_overrides(self):
         with patch.dict(os.environ, {"OHD_GITLAB_API_URL": "https://ohd.example/api/v4/", "OHD_GITLAB_TOKEN": "ohd-app-secret",
             "OHD_ANALYST_GITLAB_PROJECT": "ohd/analyst", "OHD_DBT_GITLAB_PROJECT": "ohd/dbt",
-            "OHD_GITLAB_SSL_VERIFY": "false", "DBT_LOGS_DATABASE_URL": "ohd-db"}, clear=True):
+            "OHD_GITLAB_SSL_VERIFY": "false", "OHD_DEV_DATABASE_URL": "ohd-db"}, clear=True):
             settings = ohd_settings()
             require_ohd_settings(settings)
             self.assertEqual(settings["api_url"], "https://ohd.example/api/v4")
@@ -107,12 +107,41 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         self.assertTrue(all(call.kwargs["api_url"] == "https://ohd.example/api/v4" for call in request.call_args_list))
         self.assertTrue(all(call.kwargs["ssl_verify"] is False for call in request.call_args_list))
 
-    def test_ohd_uses_existing_dbt_connection_with_optional_override(self):
+    def test_ohd_requires_its_dev_database_without_logs_or_khd_fallback(self):
         with patch.dict(os.environ, {"DBT_LOGS_DATABASE_URL": "ohd-existing", "DEV_DATABASE_URL": "khd-dev",
                                      "OHD_DEV_DATABASE_URL": ""}, clear=True):
-            self.assertEqual(ohd_settings()["dev_database_url"], "ohd-existing")
-            with patch.dict(os.environ, {"OHD_DEV_DATABASE_URL": "ohd-override"}):
-                self.assertEqual(ohd_settings()["dev_database_url"], "ohd-override")
+            self.assertEqual(ohd_settings()["dev_database_url"], "")
+            self.assertEqual(ohd_settings()["database_url_source"], "OHD_DEV_DATABASE_URL")
+            with patch.dict(os.environ, {"OHD_DEV_DATABASE_URL": "ohd-dev"}):
+                self.assertEqual(ohd_settings()["dev_database_url"], "ohd-dev")
+
+    def test_missing_ohd_dev_database_stops_review_even_when_logs_are_configured(self):
+        env = {"OHD_GITLAB_API_URL": "https://ohd.example/api/v4", "OHD_GITLAB_TOKEN": "ohd-git",
+               "OHD_ANALYST_GITLAB_PROJECT": "ohd/analyst", "OHD_DBT_GITLAB_PROJECT": "ohd/dbt",
+               "OHD_DEV_DATABASE_URL": " ", "DBT_LOGS_DATABASE_URL": "ohd-prod", "DEV_DATABASE_URL": "khd-dev"}
+        with patch.dict(os.environ, env, clear=True):
+            settings = ohd_settings()
+            self.assertEqual(settings["dev_database_url"], "")
+            with self.assertRaisesRegex(ValueError, "OHD_DEV_DATABASE_URL") as error:
+                require_ohd_settings(settings)
+            self.assertNotIn("ohd-prod", str(error.exception))
+
+    def test_recheck_handler_uses_only_ohd_dev_database(self):
+        node = next(n for n in ast.parse(Path("api/main.py").read_text()).body
+                    if isinstance(n, ast.FunctionDef) and n.name == "check_admin_prototype_review_table")
+        calls = []
+        settings = {"api_url": "https://ohd.example/api/v4", "project": "ohd/dbt", "token": "ohd-git",
+                    "analyst_project": "ohd/analyst", "analyst_token": "ohd-git", "dev_database_url": "ohd-dev"}
+        namespace = {"PrototypeReviewTableCheckPayload": object, "Request": object,
+                     "_require_authenticated": lambda _: None, "DEV_DATABASE_URL": "khd-dev",
+                     "ohd_settings": lambda: settings, "require_ohd_settings": require_ohd_settings,
+                     "check_ohd_database_connection": lambda url, **kw: calls.append(("probe", url)),
+                     "query_dev_table_checks": lambda **kw: calls.append(("checks", kw["dev_database_url"])) or {},
+                     "HTTPException": fixtures.SourceLoadWithoutYamlTests.HttpError,
+                     "traceback": SimpleNamespace(format_exc=lambda: "")}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "api/main.py", "exec"), namespace)
+        namespace[node.name](SimpleNamespace(mode="ohd", key_attributes=["ID"], target_fqn="ods.Report", item_id="one"), None)
+        self.assertEqual(calls, [("probe", "ohd-dev"), ("checks", "ohd-dev")])
 
     def test_run_handler_uses_ohd_dependencies_without_loading_khd_metadata(self):
         module = ast.parse(Path("api/main.py").read_text())
@@ -146,6 +175,10 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         namespace["check_ohd_database_connection"] = failed_connection
         namespace["build_prototype_review_result"] = self.forbidden
         with self.assertRaisesRegex(ValueError, "OHD connection failed"):
+            namespace[node.name](SimpleNamespace(mode="ohd"), None)
+        settings["dev_database_url"] = ""
+        namespace["check_ohd_database_connection"] = self.forbidden
+        with self.assertRaisesRegex(ValueError, "OHD_DEV_DATABASE_URL"):
             namespace[node.name](SimpleNamespace(mode="ohd"), None)
 
     def test_issue_handler_routes_source_and_publication_to_separate_ohd_projects(self):
@@ -260,6 +293,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         executed = []
         def execute(**kw):
             self.assertFalse(kw["parse_dependencies"])
+            self.assertEqual(kw["dev_database_url"], "ohd-dev")
             plan = fixtures.build_review_execution_plan(files=kw["files"], review_targets=kw["review_targets"],
                                                        parse_dependencies=kw["parse_dependencies"])
             executed.extend(p["target_fqn"] for p in plan)

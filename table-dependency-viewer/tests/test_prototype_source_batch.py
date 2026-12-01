@@ -141,6 +141,12 @@ class SourceBatchTests(unittest.TestCase):
             self.assertIs(selected, engine)
         factory.assert_called_once_with("ohd-only-url", pool_pre_ping=True)
         engine.dispose.assert_called_once()
+        factory.reset_mock()
+        namespace["ohd_settings"] = lambda: {"dev_database_url": ""}
+        with self.assertRaisesRegex(ValueError, "OHD_DEV_DATABASE_URL"):
+            with namespace[node.name]("ohd"):
+                self.fail("STG must not start without OHD DEV")
+        factory.assert_not_called()
 
     def test_checked_diff_and_two_stg_tables_create_and_deliver_one_task(self):
         created, delivered = [], []

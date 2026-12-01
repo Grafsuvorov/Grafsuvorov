@@ -18,8 +18,8 @@ def ohd_settings():
     dbt_token = setting("OHD_DBT_GITLAB_TOKEN") or setting("OHD_GITLAB_TOKEN")
     dev_url = os.getenv("OHD_DEV_DATABASE_URL", "").strip()
     return {
-        "dev_database_url": dev_url or os.getenv("DBT_LOGS_DATABASE_URL", "").strip(),
-        "database_url_source": "OHD_DEV_DATABASE_URL" if dev_url else "DBT_LOGS_DATABASE_URL",
+        "dev_database_url": dev_url,
+        "database_url_source": "OHD_DEV_DATABASE_URL",
         "api_url": setting("OHD_GITLAB_API_URL").rstrip("/"),
         "ssl_verify": (setting("OHD_GITLAB_SSL_VERIFY") or "true").lower() not in {"0", "false", "no", "off"},
         "project": setting("OHD_DBT_GITLAB_PROJECT"),
@@ -40,7 +40,7 @@ def require_ohd_settings(settings, *, delivery=False):
                 "token": "OHD_GITLAB_TOKEN (или OHD_DBT_GITLAB_TOKEN)",
                 "analyst_token": "OHD_GITLAB_TOKEN (или OHD_ANALYST_GITLAB_TOKEN)"}
     required.update({"youtrack_queue": "OHD_YOUTRACK_QUEUE", "youtrack_token": "OHD_YOUTRACK_TOKEN"} if delivery else {
-        "dev_database_url": "DBT_LOGS_DATABASE_URL (или OHD_DEV_DATABASE_URL)"})
+        "dev_database_url": "OHD_DEV_DATABASE_URL (отдельная DEV-база ОХД)"})
     missing = [name for key, name in required.items() if not settings.get(key)]
     if missing:
         raise ValueError("Для режима ОХД настройте: " + ", ".join(missing))

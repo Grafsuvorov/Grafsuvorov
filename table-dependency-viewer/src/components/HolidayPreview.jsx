@@ -71,20 +71,12 @@ function HolidayGrinchPeek({ suppressed, onOpenGift }) {
 }
 
 export default function HolidayPreview({ home = false }) {
-  const [lightMode, setLightMode] = useState(() => {
-    const saved = localStorage.getItem('tdv_holiday_light_mode');
-    return saved === 'on' || (saved !== 'off' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  });
   const [pageHidden, setPageHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setPageHidden(document.hidden);
     document.addEventListener('visibilitychange', update);
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
-  useEffect(() => {
-    document.documentElement.dataset.holidayMotion = lightMode ? 'reduced' : 'full';
-    return () => { delete document.documentElement.dataset.holidayMotion; };
-  }, [lightMode]);
   const [snow, setSnow] = useState(() => localStorage.getItem('tdv_holiday_snow') !== 'off');
   const [grinchOpen, setGrinchOpen] = useState(false);
   const [returned, setReturned] = useState(false);
@@ -97,15 +89,14 @@ export default function HolidayPreview({ home = false }) {
   }, [grinchOpen]);
   return <>
     <HolidayLoadFeedback />
-    <HolidayGrinchPeek suppressed={grinchOpen || lightMode} onOpenGift={() => { setReturned(false); setGrinchOpen(true); }} />
-    {snow && !lightMode && <div className="holiday-snow" data-paused={pageHidden ? "true" : "false"} aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} className={i%7===0?'holiday-snowflake':''} style={{'--x':`${(i*37+3)%100}%`,'--rest':`${(i*23)%100}%`,'--delay':`${-i*1.7}s`,'--duration':`${10+i%14}s`,'--size':`${2+i%5}px`,'--drift':`${i%2===0?45:-65}px`}}>{i%7===0?'❄':null}</i>)}</div>}
+    <HolidayGrinchPeek suppressed={grinchOpen} onOpenGift={() => { setReturned(false); setGrinchOpen(true); }} />
+    {snow && <div className="holiday-snow" data-paused={pageHidden ? "true" : "false"} aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} className={i%7===0?'holiday-snowflake':''} style={{'--x':`${(i*37+3)%100}%`,'--rest':`${(i*23)%100}%`,'--delay':`${-i*1.7}s`,'--duration':`${10+i%14}s`,'--size':`${2+i%5}px`,'--drift':`${i%2===0?45:-65}px`}}>{i%7===0?'❄':null}</i>)}</div>}
     <section className={`holiday-preview ${home?'holiday-preview-home':''}`} aria-label="Новогоднее оформление">
       <div className="holiday-preview-copy">
         <span className="holiday-preview-year">✦ {new Date().getMonth()===0?new Date().getFullYear():new Date().getFullYear()+1}</span>
         <h2>{holidayGreeting()}</h2>
         <div className="holiday-preview-controls">
-          <button type="button" className="holiday-snow-toggle" aria-pressed={lightMode} title="Отключить движущийся декор и размытие, сохранив новогоднее оформление" onClick={() => setLightMode(value => { localStorage.setItem('tdv_holiday_light_mode', value ? 'off' : 'on'); return !value; })}>Лёгкий режим {lightMode ? 'вкл' : 'выкл'}</button>
-          <button type="button" className="holiday-snow-toggle" disabled={lightMode} aria-pressed={snow && !lightMode} onClick={()=>setSnow(value=>{localStorage.setItem('tdv_holiday_snow',value?'off':'on');return !value;})}>❄ Снег {snow && !lightMode?'вкл':'выкл'}</button>
+          <button type="button" className="holiday-snow-toggle" aria-pressed={snow} onClick={()=>setSnow(value=>{localStorage.setItem('tdv_holiday_snow',value?'off':'on');return !value;})}>❄ Снег {snow?'вкл':'выкл'}</button>
           <button type="button" ref={giftRef} className="holiday-gift-button" aria-label="Открыть подарок" aria-expanded={grinchOpen} onClick={()=>{setReturned(false);setGrinchOpen(true);}}>🎁 <span>Это тебе</span></button>
         </div>
       </div>

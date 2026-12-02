@@ -1,83 +1,47 @@
-
-drop table if exists tmp_mo_items;
-create temp table tmp_mo_items as
-select
-    (xpath('AUFNR/text()', xml_item))[1]::varchar as aufnr,
-    xml_item,
-    flow_id, source_system, record_id, uuid, dt_insert
-from (
-    select
-        unnest(xpath('//Item', document_xml)) as xml_item,
-        flow_id, source_system, record_id, uuid, dt_insert
-    from landing."INPUT_DATA_FROM_SAPXI_IN"
-    where flow_id = 'SI_MaintenaceOrder_AI'
-      and dt_insert >= current_date - 5
-) s
-distributed randomly;
-
-select count(*) from tmp_mo_items;   -- контрольная точка --331232
-
--- 2. Одна строка на операцию (ORDER_OPR)
-drop table if exists tmp_mo_opr;
-create temp table tmp_mo_opr as
-select
-    aufnr,
-    (xpath('VORNR/text()', xml_opr))[1]::varchar as vornr,
-    xml_opr,
-    flow_id, source_system, record_id, uuid, dt_insert
-from (
-    select
-        aufnr,
-        unnest(xpath('ORDER_OPR', xml_item)) as xml_opr,
-        flow_id, source_system, record_id, uuid, dt_insert
-    from tmp_mo_items
-) s
-distributed randomly;
-
-select count(*) from tmp_mo_opr;     -- контрольная точка 3592215
-drop table if exists tmp_mo_items;
-
--- 3. Одна строка на ORDER_OPMP: итог
 drop table if exists tmp_mo_result;
 create temp table tmp_mo_result as
-select
-    aufnr as "AUFNR",
-    vornr as "VORNR",
-    (xpath('PSNFH/text()', xml_opmp))[1]::varchar as "PSNFH",
-    (xpath('POINT/text()', xml_opmp))[1]::varchar as "POINT",
-    flow_id, source_system, record_id, uuid, dt_insert
+select "AUFNR", "VORNR", "PSNFH", "POINT", flow_id, source_system, record_id, uuid, dt_insert
 from (
     select
-        aufnr, vornr,
-        unnest(xpath('ORDER_OPMP', xml_opr)) as xml_opmp,
+        aufnr as "AUFNR",
+        vornr as "VORNR",
+        (xpath('PSNFH/text()', xml_opmp))[1]::varchar as "PSNFH",
+        (xpath('POINT/text()', xml_opmp))[1]::varchar as "POINT",
+        flow_id, source_system, record_id, uuid, dt_insert
+    from (
+        select aufnr, vornr,
+               unnest(xpath('ORDER_OPMP', xml_opr)) as xml_opmp,
+               flow_id, source_system, record_id, uuid, dt_insert
+        from tmp_mo_opr
+    ) s
+    union all
+    select
+        aufnr, vornr, null::varchar, null::varchar,
         flow_id, source_system, record_id, uuid, dt_insert
     from tmp_mo_opr
-) s
+    where not xpath_exists('ORDER_OPMP', xml_opr)
+) u
 distributed randomly;
 
-select count(*) from tmp_mo_result;  -- контрольная точка 351810
-select * from tmp_mo_result;
-090107709892	0040	0000	000000796920	SI_MaintenaceOrder_AI	BSP_RAL	2833924	00505601-0014-1fe1-babc-a5885350fdfb	2026-11-27 01:03:13.281
-090107709892	0040	0000	000000796922	SI_MaintenaceOrder_AI	BSP_RAL	2833924	00505601-0014-1fe1-babc-a5885350fdfb	2026-11-27 01:03:13.281
-drop table if exists tmp_mo_opr;
+Этот вариант я не запускал. Если xpath_exists в вашей сборке не заработает, напишите, заменю на другой способ.
 
-Замечания:
+Проверка, что ничего не потеряно
 
+Подсчёт прямо по сырому XML должен дать те же числа (331 232 / 3 592 215 / 351 810):
 
--- Размер данных
+sql
 select count(*) as docs,
-       round(sum(octet_length(document_xml::text)) / 1024.0 / 1024.0) as mb,
-       max(octet_length(document_xml::text)) as max_doc_bytes
+       sum(coalesce(array_length(xpath('//Item', document_xml), 1), 0)) as items,
+       sum(coalesce(array_length(xpath('//ORDER_OPR', document_xml), 1), 0)) as oprs,
+       sum(coalesce(array_length(xpath('//ORDER_OPMP', document_xml), 1), 0)) as opmps
 from landing."INPUT_DATA_FROM_SAPXI_IN"
 where flow_id = 'SI_MaintenaceOrder_AI'
-  and dt_insert >= current_date - 5; 1059	2027	3594184
+  and dt_insert >= current_date - 5;
 
--- Сколько Item в документе (на выборке, чтобы не упасть)
-select max(cnt), round(avg(cnt), 1)
-from (
-    select array_length(xpath('//Item', document_xml), 1) as cnt
-    from landing."INPUT_DATA_FROM_SAPXI_IN"
-    where flow_id = 'SI_MaintenaceOrder_AI'
-      and dt_insert >= current_date - 5
-    limit 1000
-) t; --800	312.3
+Если числа сошлись, потерь на шагах нет. Если //ORDER_OPR и //ORDER_OPMP дадут больше, чем у вас в таблицах, значит, эти теги встречаются и вне Item или вложены, и тогда пришлите структуру.
+
+Для регулярного запуска
+
+Каждый прогон заново парсит около 2 ГБ XML. Если запрос будет идти по расписанию, лучше грузить инкрементально: брать только документы за последний день, класть результат в постоянную таблицу и делать delete + insert по окну (например, по record_id или dt_insert). Парсить 400 МБ в сутки гораздо дешевле, чем 2 ГБ за пять дней. Скажите, как будет использоваться результат, и подберу схему.
+
+Claude Code входит в состав этого приложения

@@ -9704,6 +9704,7 @@ def get_table_card_info_by_path(
         return JSONResponse(status_code=404, content={"error": "Table not found in dbt manifest"})
 
     table_clean = _clean_table_name(norm(table))
+    table_path_name = table.strip("/").replace("/", "_")
     for entity_folder in iter_meta_dirs():
         schema_folder = find_path_case_insensitive(entity_folder, schema)
         if not schema_folder:
@@ -9712,6 +9713,8 @@ def get_table_card_info_by_path(
         table_folder = find_path_case_insensitive(schema_folder, table)
         if not table_folder and table_clean:
             table_folder = find_path_case_insensitive(schema_folder, table_clean)
+        if not table_folder and table_path_name:
+            table_folder = find_path_case_insensitive(schema_folder, table_path_name)
         if not table_folder:
             continue
 

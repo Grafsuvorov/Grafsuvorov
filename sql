@@ -1,4 +1,4 @@
--- 1. Одна строка на Item
+
 drop table if exists tmp_mo_items;
 create temp table tmp_mo_items as
 select
@@ -15,7 +15,7 @@ from (
 ) s
 distributed randomly;
 
-select count(*) from tmp_mo_items;   -- контрольная точка
+select count(*) from tmp_mo_items;   -- контрольная точка --331232
 
 -- 2. Одна строка на операцию (ORDER_OPR)
 drop table if exists tmp_mo_opr;
@@ -34,7 +34,7 @@ from (
 ) s
 distributed randomly;
 
-select count(*) from tmp_mo_opr;     -- контрольная точка
+select count(*) from tmp_mo_opr;     -- контрольная точка 3592215
 drop table if exists tmp_mo_items;
 
 -- 3. Одна строка на ORDER_OPMP: итог
@@ -55,24 +55,22 @@ from (
 ) s
 distributed randomly;
 
-select count(*) from tmp_mo_result;  -- контрольная точка
+select count(*) from tmp_mo_result;  -- контрольная точка 351810
 select * from tmp_mo_result;
+090107709892	0040	0000	000000796920	SI_MaintenaceOrder_AI	BSP_RAL	2833924	00505601-0014-1fe1-babc-a5885350fdfb	2026-11-27 01:03:13.281
+090107709892	0040	0000	000000796922	SI_MaintenaceOrder_AI	BSP_RAL	2833924	00505601-0014-1fe1-babc-a5885350fdfb	2026-11-27 01:03:13.281
 drop table if exists tmp_mo_opr;
 
 Замечания:
 
-Операции без ORDER_OPMP в этой версии выпадают из результата. Если они нужны (с пустыми PSNFH и POINT), скажите, добавлю union all.
-Если память падает уже на шаге 1, режьте по дням: вместо dt_insert >= current_date - 5 ставьте dt_insert >= date '2026-11-27' and dt_insert < date '2026-11-28' и складывайте результат в постоянную таблицу через insert into.
-Путь //Item просматривает весь документ. Если вы знаете точную структуру, например /Root/Item, замените его: это быстрее и дешевле по памяти.
-Что проверить, чтобы понять масштаб
-sql
+
 -- Размер данных
 select count(*) as docs,
        round(sum(octet_length(document_xml::text)) / 1024.0 / 1024.0) as mb,
        max(octet_length(document_xml::text)) as max_doc_bytes
 from landing."INPUT_DATA_FROM_SAPXI_IN"
 where flow_id = 'SI_MaintenaceOrder_AI'
-  and dt_insert >= current_date - 5;
+  and dt_insert >= current_date - 5; 1059	2027	3594184
 
 -- Сколько Item в документе (на выборке, чтобы не упасть)
 select max(cnt), round(avg(cnt), 1)
@@ -82,4 +80,4 @@ from (
     where flow_id = 'SI_MaintenaceOrder_AI'
       and dt_insert >= current_date - 5
     limit 1000
-) t;
+) t; --800	312.3

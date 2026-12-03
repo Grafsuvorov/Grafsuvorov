@@ -17224,3 +17224,29 @@ html[data-theme="light"] .prototype-toggle-card:hover {
   white-space: normal;
   text-align: center;
 }
+
+/* Review status stays with the object; the run notice remains visible on scroll. */
+.prototype-object-progress {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin: 12px 0 16px; padding: 11px 14px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--bg-surface, #19243a); font-size: 13px;
+}
+.prototype-object-progress span { color: var(--text-secondary); font-size: 12px; }
+.prototype-object-progress.pending { border-color: #6b9de5; }
+.prototype-object-progress.success { border-color: #52a67a; }
+.prototype-object-progress.warning { border-color: #c69b42; }
+.prototype-object-progress.error { border-color: #d87171; }
+.prototype-run-notice {
+  position: fixed; z-index: 85; right: 24px; bottom: 24px;
+  display: flex; flex-direction: column; gap: 7px; width: 390px; max-width: calc(100vw - 32px);
+  padding: 16px 38px 16px 18px; border: 1px solid #6b9de5; border-radius: 14px;
+  background: var(--bg-surface, #19243a); color: var(--text-primary);
+  box-shadow: 0 8px 28px #0004; overflow-wrap: anywhere;
+}
+.prototype-run-notice strong { font-size: 14px; }
+.prototype-run-notice span { font-size: 12px; }
+.prototype-run-notice.success { border-color: #52a67a; }
+.prototype-run-notice.warning { border-color: #c69b42; }
+.prototype-run-notice.error { border-color: #d87171; }
+.prototype-run-notice-close { position: absolute; top: 5px; right: 7px; width: 28px; height: 28px; border: 0; background: transparent; color: inherit; font-size: 24px; cursor: pointer; }
+@media (max-width: 700px) { .prototype-run-notice { right: 16px; bottom: 16px; } }

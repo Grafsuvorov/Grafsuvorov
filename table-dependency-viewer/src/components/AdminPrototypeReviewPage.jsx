@@ -4,6 +4,7 @@ import { apiClient } from "../api/client.js";
 import { accountApi } from "../api/account.js";
 import PrototypeSqlVariantMapping, { variantMappingPayload } from "./PrototypeSqlVariantMapping.jsx";
 import { mergeReviewRetry, reviewItemNeedsRetry, reviewResultWithItems } from "../utils/prototypeReviewRetry.js";
+import { reviewItemProgress, reviewProgressSummary } from "../utils/prototypeReviewProgress.js";
 import BusinessDqPanel from "./BusinessDqPanel.jsx";
 import PrototypeSourceLoadPanel from "./PrototypeSourceLoadPanel.jsx";
 import { sourceTaskWarning, combinedTaskLabel, taskCreationBlockReason } from "../utils/prototypeSourceBatch.js";
@@ -133,6 +134,13 @@ export default function AdminPrototypeReviewPage() {
   const reviewItemsRef = useRef(reviewItemsDraft);
   reviewItemsRef.current = reviewItemsDraft;
   const [runProgress, setRunProgress] = useState(null);
+  const [runNotice, setRunNotice] = useState(null);
+  useEffect(() => {
+    if (!runNotice || runNotice.running) return;
+    const timer = window.setTimeout(() => setRunNotice(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [runNotice]);
+  const progressSummary = reviewProgressSummary(runProgress);
   const [parentLoading, setParentLoading] = useState(false);
   const [releaseSlots, setReleaseSlots] = useState([]);
   const [releaseSlotsLoading, setReleaseSlotsLoading] = useState(false);
@@ -142,7 +150,7 @@ export default function AdminPrototypeReviewPage() {
   const [sourceBatch, setSourceBatch] = useState({ loads: [], valid: true, selected: 0 });
   const [mappingGroups, setMappingGroups] = useState([]);
   const [mappingChoices, setMappingChoices] = useState({});
-  useEffect(() => { setMappingGroups([]); setMappingChoices({}); setResult(null); setReviewItemsDraft([]); }, [mrInput]);
+  useEffect(() => { setMappingGroups([]); setMappingChoices({}); setResult(null); setReviewItemsDraft([]); setRunProgress(null); setRunNotice(null); }, [mrInput]);
 
   useEffect(() => {
     accountApi.me().then(setCurrentUser).catch(() => {});
@@ -223,14 +231,17 @@ export default function AdminPrototypeReviewPage() {
   const progressText = useMemo(() => {
     if (!runProgress) return "";
     if (runProgress.status === "completed") return "Проверка завершена";
-    const current = Number(runProgress.current || 0);
-    const total = Number(runProgress.total || 0);
+    const summary = reviewProgressSummary(runProgress);
+    const current = summary.total ? summary.done : Number(runProgress.current || 0);
+    const total = summary.total || Number(runProgress.total || 0);
     const remaining = total > 0 ? Math.max(total - current, 0) : null;
     const stage = runProgress?.last_event?.stage;
-    const stageLabel = stage === "running_file"
+    const stageLabel = stage === "checking_object" ? "Проверяем объект, строки и дубли"
+        : stage === "object_done" ? "Объект проверен"
+        : stage === "running_file"
         ? "Проверяем SQL-файл в DEV"
         : stage === "file_done"
-          ? "Проверка файла завершена"
+          ? "SQL выполнен, проверка объектов продолжается"
           : runProgress.status === "queued" ? "Подготавливаем review" : "Выполняем проверку";
     const parts = [stageLabel];
     if (total > 0) {
@@ -342,8 +353,11 @@ export default function AdminPrototypeReviewPage() {
     if (!trimmedMr || loading || creatingIssue) return;
     setLoading(true);
     setError(null);
-    if (!selectedIds) setResult(null);
-    setRunProgress({ status: "queued", current: 0, total: 0, current_target: null, current_file: null });
+    setRunNotice({ running: true, tone: "pending", message: selectedIds
+      ? `Повторное review началось · объектов: ${selectedIds.length}` : "Prototype Review началось" });
+    setRunProgress({ status: "queued", current: 0, total: 0, current_target: null, current_file: null,
+      item_statuses: Object.fromEntries(reviewItemsDraft.filter(item => !selectedIds || selectedIds.includes(item.item_id))
+        .map(item => [item.item_id, { status: "queued", target_fqn: item.target_fqn }])) });
     try {
       const sqlMappings = mappingGroups.length ? variantMappingPayload(mappingGroups, mappingChoices) : null;
       for (const mapping of sqlMappings || []) {
@@ -380,7 +394,8 @@ export default function AdminPrototypeReviewPage() {
       let statusPayload = null;
       for (;;) {
         statusPayload = await adminApi.prototypeReviewRunStatus(jobId);
-        setRunProgress(statusPayload || null);
+        setRunProgress(previous => ({ ...statusPayload,
+          item_statuses: statusPayload?.item_statuses || previous?.item_statuses || {} }));
         if (statusPayload?.status === "completed") break;
         if (statusPayload?.status === "error") {
           throw new Error(statusPayload?.error || "Prototype review завершился с ошибкой");
@@ -394,6 +409,7 @@ export default function AdminPrototypeReviewPage() {
         setReviewItemsDraft([]);
         setMappingGroups(payload.mapping_groups || []);
         setRunProgress(null);
+        setRunNotice({ tone: "warning", message: "Перед проверкой сопоставьте SQL-алгоритмы сущностям" });
         return;
       }
       if (selectedIds) {
@@ -404,7 +420,10 @@ export default function AdminPrototypeReviewPage() {
         setResult(payload);
         setReviewItemsDraft((payload?.review_items || []).map(buildDraftItem));
       }
-      const firstTarget = Array.isArray(payload?.review_items) && payload.review_items.length ? payload.review_items[0]?.target_fqn : "";
+      const checked = payload?.review_items || [];
+      const withIssues = checked.filter(item => reviewItemNeedsRetry(item) || item.requires_user_input || item.warnings?.length).length;
+      setRunNotice({ tone: withIssues || payload?.status === "error" ? "warning" : "success",
+        message: `Review завершено · объектов: ${checked.length}${withIssues ? ` · с замечаниями: ${withIssues}` : ""}` });
       const totalSec = Array.isArray(payload?.execution)
         ? payload.execution.reduce((acc, item) => acc + Number(item?.duration_sec || 0), 0)
         : 0;
@@ -418,6 +437,10 @@ export default function AdminPrototypeReviewPage() {
       }
     } catch (err) {
       setError(err?.message || "Не удалось выполнить prototype review");
+      setReviewItemsDraft(previous => previous.map(item => !selectedIds || selectedIds.includes(item.item_id)
+        ? { ...item, source_stale: true } : item));
+      setRunProgress(previous => ({ ...previous, local_error: true }));
+      setRunNotice({ tone: "error", message: err?.message || "Не удалось выполнить Prototype Review" });
     } finally {
       setLoading(false);
     }
@@ -433,7 +456,7 @@ export default function AdminPrototypeReviewPage() {
     }
     setError(null);
     setReviewItemsDraft((prev) => prev.map((item) => (
-      item.item_id !== itemId ? item : { ...item, rechecking: true }
+      item.item_id !== itemId ? item : { ...item, rechecking: true, recheck_error: null }
     )));
     try {
       const payload = await adminApi.prototypeReviewCheckTable({
@@ -463,13 +486,14 @@ export default function AdminPrototypeReviewPage() {
                 checks_stale: false,
                 last_checked_key_attributes_text: joinItems(keyAttributes),
                 rechecking: false,
+                recheck_error: null,
               };
             })()
       )));
     } catch (err) {
       setError(err?.message || "Не удалось перепроверить таблицу");
       setReviewItemsDraft((prev) => prev.map((item) => (
-        item.item_id !== itemId ? item : { ...item, rechecking: false }
+        item.item_id !== itemId ? item : { ...item, rechecking: false, recheck_error: err?.message || "Не удалось перепроверить таблицу" }
       )));
     }
   };
@@ -571,6 +595,12 @@ export default function AdminPrototypeReviewPage() {
 
   return (
     <div className="container cc-page slow-page prototype-review-page">
+      {runNotice && <aside className={`prototype-run-notice ${runNotice.tone}`} role="status" aria-live="polite" aria-atomic="true">
+        <button type="button" className="prototype-run-notice-close" aria-label="Скрыть уведомление о review" onClick={() => setRunNotice(null)}>×</button>
+        <strong>{runNotice.message}</strong>
+        {runNotice.running && <><span>{progressSummary.total ? `Проверено объектов: ${progressSummary.done} / ${progressSummary.total}` : "Подготавливаем объекты diff…"}</span>
+          {progressSummary.active && <span className="mono">{progressSummary.active}</span>}</>}
+      </aside>}
       <section className="cc-header-zone">
         <h1>Prototype Review</h1>
         <div className="cc-subtitle">
@@ -602,6 +632,7 @@ export default function AdminPrototypeReviewPage() {
             <input
               className="slow-entity-select"
               value={mrInput}
+              disabled={loading || creatingIssue}
               onChange={(event) => setMrInput(event.target.value)}
               placeholder="https://gitlab.../-/merge_requests/123/diffs"
             />
@@ -626,8 +657,12 @@ export default function AdminPrototypeReviewPage() {
             <div className="section-title">{progressText || "Подготовка проверки..."}</div>
             <div className="muted">Объект: <span className="mono">{runProgress?.current_target || "определяется"}</span></div>
             <div className="muted">Файл: <span className="mono">{runProgress?.current_file || "подготавливается"}</span></div>
+            {loading && !reviewItemsDraft.length && Object.entries(runProgress?.item_statuses || {}).map(([id, state]) => {
+              const status = reviewItemProgress({ item_id: id }, runProgress, true);
+              return <div key={id} className={`prototype-object-progress ${status.tone}`}><span className="mono">{state.target_fqn}</span><strong>{status.label}</strong></div>;
+            })}
             <div style={{ height: 8, borderRadius: 999, overflow: "hidden", background: "var(--surface-muted, rgba(128,128,128,.18))", marginTop: 12 }}>
-              <div style={{ height: "100%", width: `${runProgress?.total ? Math.max(6, Math.min(100, (Number(runProgress.current || 0) / Number(runProgress.total)) * 100)) : 12}%`, background: "var(--accent, #4f7cff)", transition: "width .3s ease" }} />
+              <div style={{ height: "100%", width: `${runProgress?.total ? Math.max(6, Math.min(100, ((progressSummary.total ? progressSummary.done : Number(runProgress.current || 0)) / (progressSummary.total || Number(runProgress.total))) * 100)) : 12}%`, background: "var(--accent, #4f7cff)", transition: "width .3s ease" }} />
             </div>
           </div>
         ) : null}
@@ -805,6 +840,7 @@ export default function AdminPrototypeReviewPage() {
                   && String(item.scd_type || "scd1").toLowerCase() === "scd2"
                   && !splitItems(item.version_key_text).length;
                 const needsAttention = Boolean(needsEntity || needsKeys || needsVersionKey);
+                const objectProgress = reviewItemProgress(item, runProgress, loading);
                 return (
                   <div
                     key={item.item_id || `${item.target_fqn}:${item.object_type || "TABLE"}`}
@@ -826,10 +862,16 @@ export default function AdminPrototypeReviewPage() {
                         {needsAttention ? <span className="prototype-badge warning">Нужно заполнить</span> : null}
                         {item.source_stale && <span className="prototype-badge warning">Результат устарел</span>}
                         {!item.is_clickhouse_view && <button type="button" className="btn btn-ghost" disabled={loading || creatingIssue}
-                          onClick={() => handleRun([item.item_id])}>Перезапустить SQL и проверки</button>}
+                          onClick={() => handleRun([item.item_id])}>{loading && runProgress?.item_statuses?.[runProgress?.item_id_aliases?.[item.item_id] || item.item_id] ? "Проверка запущена…" : "Перезапустить SQL и проверки"}</button>}
                       </div>
                     </div>
 
+                    <div className={`prototype-object-progress ${objectProgress.tone}`} role="status" aria-live="polite">
+                      {item.recheck_error && <span>{item.recheck_error}</span>}
+                      <strong>{objectProgress.tone === "pending" ? "◷ " : objectProgress.tone === "success" ? "✓ " : "! "}{objectProgress.label}</strong>
+                      {loading && runProgress?.item_statuses?.[runProgress?.item_id_aliases?.[item.item_id] || item.item_id]
+                        && <span>Показатели ниже — из предыдущей проверки, обновятся после завершения review.</span>}
+                    </div>
                     <div className="prototype-object-stats">
                       {!isOhd && <div className="prototype-stat-card">
                         <div className="prototype-stat-label">Сущность</div>

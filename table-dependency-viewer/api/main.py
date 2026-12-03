@@ -1623,6 +1623,8 @@ def start_admin_prototype_review(payload: PrototypeReviewRunPayload, request: Re
                     current_file=event.get("path"),
                     current_target=event.get("target_fqn"),
                     last_event=event,
+                    item_statuses=event.get("item_statuses") or {},
+                    item_id_aliases=event.get("item_id_aliases") or {},
                 ),
             )
             _prototype_review_job_update(

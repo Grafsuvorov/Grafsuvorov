@@ -1,5 +1,5 @@
 export function reviewItemNeedsRetry(item) {
-  return Boolean(item.source_stale || item.checks_stale
+  return Boolean(item.recheck_error || item.source_stale || item.checks_stale
     || item.validation_errors?.length
     || item.execution?.status === "error" || item.preparation?.status === "error"
     || (!item.is_clickhouse_view && item.execution?.status === "skipped")
@@ -21,7 +21,7 @@ export function mergeReviewRetry(previous, fresh, buildDraftItem) {
         "table_id", "is_new", "requires_user_input", "missing_fields", "validation_errors",
         "item_id", "target_fqn", "object_type", "variant_key", "sql_variant_mode", "is_clickhouse_view",
       ].map((key) => [key, checked[key]])), checks_stale: currentKeys !== checked.key_attributes_text, source_stale: false,
-      rechecking: false, last_checked_key_attributes_text: checked.key_attributes_text };
+      rechecking: false, recheck_error: null, last_checked_key_attributes_text: checked.key_attributes_text };
     }
     const source = manifest.get(item.item_id);
     return { ...item, source_stale: item.source_stale || !source || source.sql_fingerprint !== item.sql_fingerprint

@@ -34,6 +34,17 @@ class PrototypeReviewWorkflowDependencies:
     dev_database_url: str
 
 
+def _review_item_progress_outcome(item, execution_status):
+    failed = (execution_status == "error" or (item.get("preparation") or {}).get("status") == "error"
+              or bool(item.get("validation_errors"))
+              or any(str(w).startswith("Не удалось посчитать строки/дубли в DEV:")
+                     for w in item.get("warnings") or []))
+    return ("error" if failed else "warning" if item.get("warnings")
+            or item.get("requires_user_input") or (item.get("checks") or {}).get("duplicate_groups")
+            or (execution_status == "skipped" and not item.get("is_clickhouse_view"))
+            else "skipped" if item.get("is_clickhouse_view") else "ok")
+
+
 def build_prototype_review_result(
     payload: Any,
     user,
@@ -112,6 +123,25 @@ def build_prototype_review_result(
             target["mapped_key_attributes"] = override["key_attributes"]
         if override.get("entity_name") and target.get("sql_variant_mode") != "separate":
             target["mapped_entity_name"] = override["entity_name"]
+    # Keep a snapshot for every object: polling may miss short-lived events.
+    item_statuses = {t["item_id"]: {"status": "queued", "target_fqn": t["target_fqn"]}
+                     for t in review_targets}
+    notify = progress_callback
+    def report_progress(event):
+        item_id = event.get("item_id")
+        stage = event.get("stage")
+        state = {"running_file": "running", "file_done": "sql_done",
+                 "checking_object": "checking", "object_done": event.get("status")}.get(stage)
+        if item_id in item_statuses and state:
+            if stage == "file_done" and event.get("status") == "error":
+                state = "error"
+            item_statuses[item_id] = {**item_statuses[item_id], "status": state}
+        if callable(notify):
+            notify({"total": len(review_targets), **event,
+                    "item_statuses": {key: dict(value) for key, value in item_statuses.items()},
+                    "item_id_aliases": item_id_aliases})
+    progress_callback = report_progress
+    report_progress({"stage": "objects_queued", "current": 0})
     validation_files = ([{"path": u["primary_path"], "sql": u["sql_text"]} for u in selected_plan]
                         if selected_plan is not None else files)
     sql_validation = validate_prototype_sql(validation_files)
@@ -158,6 +188,8 @@ def build_prototype_review_result(
                 execution_rows.extend(executed)
                 status = "error" if any(r.get("status") == "error" for r in executed) else "ok" if any(r.get("status") == "ok" for r in executed) else "skipped"
                 related = [f for f in files if f.get("path") in target["paths"]]
+                report_progress({"stage": "checking_object", "item_id": target["item_id"],
+                                 "path": path, "target_fqn": target["target_fqn"]})
                 checked_items[target["item_id"]] = dependencies.resolve_item(
                     target_fqn=target["target_fqn"], path_value=target["path"],
                     execution_row={"status": status, "duration_sec": sum(float(r.get("duration_sec") or 0) for r in executed),
@@ -168,6 +200,10 @@ def build_prototype_review_result(
                     key_attributes_override=target.get("mapped_key_attributes"),
                     sql_variant_mode=target.get("sql_variant_mode", ""),
                 )
+                checked = checked_items[target["item_id"]]
+                report_progress({"stage": "object_done", "item_id": target["item_id"],
+                                 "status": _review_item_progress_outcome(checked, status),
+                                 "path": path, "target_fqn": target["target_fqn"]})
                 if callable(progress_callback):
                     progress_callback({"current": index + 1, "total": len(ordered), "path": path, "target_fqn": target["target_fqn"]})
         else:
@@ -227,6 +263,9 @@ def build_prototype_review_result(
         related_files = [row for row in files if str(row.get("path") or "") in set(related_paths)]
         file_item = related_files[0] if related_files else {}
         table_dependencies: list[str] = []
+        if item_id not in checked_items:
+            report_progress({"stage": "checking_object", "item_id": item_id,
+                             "path": path_value, "target_fqn": target_fqn})
         item_result = checked_items.get(item_id) or dependencies.resolve_item(
             target_fqn=target_fqn,
             path_value=path_value,
@@ -260,6 +299,9 @@ def build_prototype_review_result(
         item_result["dependencies"] = table_dependencies
         requires_user_input = requires_user_input or bool(item_result.get("requires_user_input"))
         review_items.append(item_result)
+        outcome = _review_item_progress_outcome(item_result, execution_status)
+        report_progress({"stage": "object_done", "item_id": item_id, "status": outcome,
+                         "path": path_value, "target_fqn": target_fqn})
 
     covered_paths = {
         str(path_value).strip()

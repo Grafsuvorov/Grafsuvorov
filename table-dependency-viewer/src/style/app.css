@@ -17237,7 +17237,7 @@ html[data-theme="light"] .prototype-toggle-card:hover {
 .prototype-object-progress.warning { border-color: #c69b42; }
 .prototype-object-progress.error { border-color: #d87171; }
 .prototype-run-notice {
-  position: fixed; z-index: 85; right: 24px; bottom: 24px;
+  position: fixed; z-index: 85; left: 24px; bottom: 24px;
   display: flex; flex-direction: column; gap: 7px; width: 390px; max-width: calc(100vw - 32px);
   padding: 16px 38px 16px 18px; border: 1px solid #6b9de5; border-radius: 14px;
   background: var(--bg-surface, #19243a); color: var(--text-primary);
@@ -17249,4 +17249,8 @@ html[data-theme="light"] .prototype-toggle-card:hover {
 .prototype-run-notice.warning { border-color: #c69b42; }
 .prototype-run-notice.error { border-color: #d87171; }
 .prototype-run-notice-close { position: absolute; top: 5px; right: 7px; width: 28px; height: 28px; border: 0; background: transparent; color: inherit; font-size: 24px; cursor: pointer; }
-@media (max-width: 700px) { .prototype-run-notice { right: 16px; bottom: 16px; } }
+/* On narrow screens the assistant is a full-screen dialog. */
+@media (max-width: 900px) {
+  body:has(.assistant-shell.open) .prototype-run-notice { visibility: hidden; }
+}
+@media (max-width: 700px) { .prototype-run-notice { left: 16px; bottom: 16px; } }

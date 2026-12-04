@@ -7,7 +7,7 @@ from posixpath import join as posix_join
 from typing import Any, Callable
 
 from .prototype_review import infer_removed_table_targets
-from .stg_source_loader import source_load_entity_names
+from .stg_source_loader import source_load_entity_names, canonical_source_load_sql
 from .prototype_source_batch import source_load_items, source_dbt_items
 
 
@@ -217,7 +217,7 @@ def deliver_prototype_issue(
                         schema_name=schema_name,
                         table_name=table_name,
                         yaml_content=yaml_contents[entity_name],
-                        recreate_sql=str(source_load.get("recreate_sql") or ""),
+                        recreate_sql=canonical_source_load_sql(source_load.get("recreate_sql"), schema_name, table_name),
                         insert_sql=str(source_load.get("insert_sql") or ""),
                         truncate_sql=str(source_load.get("truncate_sql") or ""),
                         replica_yaml_contents={name: yaml_contents[name] for name in entity_names[1:]},

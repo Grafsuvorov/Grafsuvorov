@@ -1,6 +1,6 @@
 """Validation and publication data for multiple independently generated STG tables."""
 import re
-from .stg_source_loader import _primary_key_expression, source_load_entity_names
+from .stg_source_loader import _primary_key_expression, source_load_entity_names, canonical_source_load_sql
 
 
 def source_load_items(value):
@@ -43,6 +43,10 @@ def validate_source_loads(loads, *, mode, review_items):
         seen.add(target.lower())
         if load.get("load_status", "ok") != "ok" or not str(load.get("recreate_sql") or "").strip():
             raise ValueError(f"STG {target}: сначала успешно выполните генерацию в DEV")
+        canonical = canonical_source_load_sql(load["recreate_sql"], schema, table)
+        if not canonical:
+            raise ValueError(f"STG {target}: не найден вызов функции для этой таблицы; повторите генерацию")
+        load["recreate_sql"] = canonical
         source_keys(load)
         if mode == "khd" and (not str(load.get("entity_name") or "").strip() or not str(load.get("yaml_content") or "").strip()):
             raise ValueError(f"STG {target}: отсутствует сущность или YAML")
@@ -55,4 +59,4 @@ def source_dbt_items(loads):
              "key_attributes": source_keys(load), "scd_type": "scd1",
              "entity_name": load.get("entity_name", "") if load.get("mode", "khd") == "khd" else "",
              "entity_names": source_load_entity_names(load.get("entity_name")) if load.get("mode", "khd") == "khd" else [],
-             "source_load_sql": load["recreate_sql"]} for load in loads]
+             "source_load_sql": canonical_source_load_sql(load["recreate_sql"], load["target_schema"], load["target_table"])} for load in loads]

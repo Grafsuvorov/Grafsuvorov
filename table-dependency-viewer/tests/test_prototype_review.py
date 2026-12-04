@@ -1916,6 +1916,21 @@ class SourceLoadEntityIdentityTests(unittest.TestCase):
             result = self.prepare(yaml_contents=drafts)
         self.assertEqual(result, drafts)
 
+    def test_old_source_form_fields_are_removed_for_all_entity_yamls(self):
+        original = self.yaml_text() + "source_schema_name: SAPSR3\nsource_table_name: ZAL_RESIDUES\nfields: MANDT\nprimary_key: MANDT\ndistribution_field: RN\n"
+        with (
+            patch.object(entity_dev_meta.yaml, "safe_load", side_effect=self.parse_yaml),
+            patch.object(entity_dev_meta, "_lookup_entity_id", side_effect=lambda _, n: {"FIRST": 11, "SECOND": 22, "THIRD": 33}[n]),
+            patch.object(entity_dev_meta, "_reserve_next_table_id", side_effect=[102, 103]),
+        ):
+            contents = self.prepare(yaml_content=original)
+        self.assertEqual(len(contents), 3)
+        for content in contents.values():
+            parsed = self.parse_yaml(content)
+            self.assertTrue(parsed["table_id"] > 0)
+            self.assertIn("sql_query_insert_init", parsed)
+            self.assertTrue(stg_source_loader.SOURCE_FORM_YAML_FIELDS.isdisjoint(parsed))
+
     def test_existing_entity_specific_catalog_ids_are_preserved(self):
         with (
             patch.object(entity_dev_meta.yaml, "safe_load", side_effect=self.parse_yaml),
@@ -2013,8 +2028,11 @@ class SourceLoaderSapNamesTests(unittest.TestCase):
                 notices = [f"NOTICE: ALL FIELDS {fields}", "NOTICE: Garbage: t",
                     f'NOTICE: DML INSERT QUERY: INSERT INTO STG."{target}" SELECT * FROM RAW_EXT."{target}_READ";',
                     "NOTICE: Value: 1688724", f"NOTICE: QUERY CREATE WITH FIELDS: {recreate}"]
-                cursor = SimpleNamespace(execute=lambda query, args: captured.append((query, args)), close=lambda: None)
-                raw = SimpleNamespace(cursor=lambda: cursor, commit=lambda: None, close=lambda: None, notices=notices)
+                def execute(query, args):
+                    captured.append((query, args))
+                    raw.notices.extend(notices)
+                cursor = SimpleNamespace(execute=execute, close=lambda: None)
+                raw = SimpleNamespace(cursor=lambda: cursor, commit=lambda: None, close=lambda: None, notices=[])
                 class Engine:
                     def connect(self): return self
                     def __enter__(self): return self
@@ -2103,8 +2121,9 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
         self.assertEqual([contents[n]["entity_id"] for n in ("FIRST", "SECOND")], [11, 22])
         self.assertEqual(contents["FIRST"]["source_id"], 6)
         self.assertEqual(contents["FIRST"]["source_type"], "ORACLE")
-        self.assertEqual(contents["FIRST"]["fields"], "ID,SOURCE_NAME")
-        self.assertEqual(contents["SECOND"]["fields"], "ID,SOURCE_NAME")
+        for content in contents.values():
+            for field in stg_source_loader.SOURCE_FORM_YAML_FIELDS:
+                self.assertNotIn(field, content)
 
     def test_missing_yaml_keeps_catalog_ids_for_each_entity(self):
         result, events = self.run_loader(existing={11: 501, 22: 702})

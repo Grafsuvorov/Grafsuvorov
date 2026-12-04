@@ -212,6 +212,7 @@ from .services.stg_source_loader import (
     run_source_loader,
     source_load_entity_names,
     prepare_source_load_yaml_contents,
+    canonical_source_load_sql,
 )
 from .services.prototype_review import (
     CREATE_OBJECT_PATTERNS,
@@ -2023,13 +2024,6 @@ def run_admin_prototype_source_load(payload, request: Request):
         yaml_payload.update({
             "source_id": int(payload.server_id),
             "source_type": str((result.get("server") or {}).get("source_type") or "").upper() or None,
-            # These fields retain the arguments of etl_source_to_greenplum_new
-            # so a later edit of the same target can restore the complete form.
-            "source_schema_name": str(payload.source_schema).strip(),
-            "source_table_name": str(payload.source_table).strip(),
-            "fields": str(result.get("fields") or payload.fields or "ALL").strip(),
-            "primary_key": str(payload.primary_key).strip(),
-            "distribution_field": str(payload.distribution_field or "RN").strip(),
             "table_schema": str(payload.target_schema).lower(),
             # Greenplum keeps quoted STG relation names case-sensitive.  The
             # Git directory is normalized separately, but YAML must retain
@@ -2037,6 +2031,8 @@ def run_admin_prototype_source_load(payload, request: Request):
             "table_name": str(payload.target_table).strip(),
             "entity_name": primary_entity_name,
         })
+        for form_field in ("source_schema_name", "source_table_name", "fields", "primary_key", "distribution_field"):
+            yaml_payload.pop(form_field, None)
         if result.get("status") == "ok":
             yaml_payload["depends_on"] = {"raw_ext": [f'{payload.target_table}_READ']}
         result["yaml_contents"] = {}
@@ -2066,6 +2062,9 @@ def create_admin_prototype_source_load_issue(payload, request: Request):
                 issue_summary=payload.issue_summary, linked_issues=payload.linked_issues,
                 parent_issue=payload.parent_issue, release_date=payload.release_date,
             ), request)
+        recreate_sql = canonical_source_load_sql(payload.recreate_sql, payload.target_schema, payload.target_table)
+        if not recreate_sql:
+            raise ValueError("Не найден вызов функции для STG-таблицы; повторите генерацию")
         entity_names = source_load_entity_names(payload.entity_name)
         if not entity_names:
             raise ValueError("Заполните обязательное поле «Сущность / расписание»")
@@ -2160,7 +2159,7 @@ def create_admin_prototype_source_load_issue(payload, request: Request):
                     schema_name=payload.target_schema,
                     table_name=payload.target_table,
                     yaml_content=yaml_content,
-                    recreate_sql=payload.recreate_sql,
+                    recreate_sql=recreate_sql,
                     insert_sql=payload.insert_sql,
                     truncate_sql=payload.truncate_sql,
                     replica_yaml_contents=replica_yaml_contents,

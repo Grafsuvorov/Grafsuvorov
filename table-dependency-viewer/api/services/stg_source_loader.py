@@ -16,6 +16,54 @@ ALLOWED_SCHEMAS = {"stg", "dict_stg"}
 # SAP namespace identifiers may start with '/', e.g. /BIC/ATR_TO13000.
 # These names are passed as bound function arguments, preserving their case.
 IDENTIFIER_RE = re.compile(r"^/?[A-Za-z_][A-Za-z0-9_$#/]*$")
+SOURCE_FORM_YAML_FIELDS = {"source_schema_name", "source_table_name", "fields", "primary_key", "distribution_field"}
+
+
+def clean_source_load_yaml(content: str) -> str:
+    """Remove form-only root fields without rewriting ETL YAML or its comments."""
+    lines, dropping = [], False
+    for line in str(content or "").splitlines(keepends=True):
+        key = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):", line)
+        if key and key[1] in SOURCE_FORM_YAML_FIELDS:
+            dropping = True
+            continue
+        if dropping and (not line.strip() or line.startswith((" ", "\t", "- "))):
+            continue
+        dropping = False
+        lines.append(line)
+    return "".join(lines)
+
+
+def canonical_source_load_sql(sql: str, schema_name: str = "", table_name: str = "") -> str:
+    """Extract a single loader call; never include notices or another target."""
+    source = str(sql or "")
+    candidates = []
+    for match in re.finditer(r"\bselect\s+tech_etl\.etl_source_to_greenplum_new\s*\(", source, re.I):
+        depth, quoted, index = 1, False, match.end()
+        while index < len(source) and depth:
+            char = source[index]
+            if char == "'":
+                if quoted and source[index:index + 2] == "''":
+                    index += 2
+                    continue
+                quoted = not quoted
+            elif not quoted:
+                if char == "(":
+                    depth += 1
+                elif char == ")":
+                    depth -= 1
+            index += 1
+        if depth or quoted:
+            continue
+        candidate = source[match.start():index].strip()
+        matches_target = True
+        for argument, expected in (("v_target_schema_name", schema_name), ("v_target_table_name", table_name)):
+            value = re.search(rf"\b{argument}\s*:=\s*'((?:''|[^'])*)'", candidate, re.I)
+            if value and expected and value[1].replace("''", "'").casefold() != expected.strip('"').casefold():
+                matches_target = False
+        if matches_target:
+            candidates.append(candidate + ";")
+    return candidates[-1] if candidates else ""
 
 
 def source_load_entity_names(value: Any) -> list[str]:
@@ -114,7 +162,7 @@ def prepare_source_load_yaml_contents(
         content = replace_field(str(yaml_content), "entity_name", scalar)
         for key, value in identities[name].items():
             content = replace_field(content, key, value)
-        result[name] = content.rstrip() + "\n"
+        result[name] = clean_source_load_yaml(content).rstrip() + "\n"
     return result
 
 
@@ -307,6 +355,8 @@ def _notice_value(notices: list[str], marker: str, stop_markers: tuple[str, ...]
             notice_body = re.sub(r"^\s*NOTICE:\s*", "", tail_text, flags=re.IGNORECASE)
             if any(notice_body.upper().startswith(item.upper()) for item in stop_markers):
                 break
+            if re.match(r"^\s*NOTICE:", tail_text, re.IGNORECASE):
+                break
             chunks.append(tail_text)
         return "\n".join(chunks).strip()
     return ""
@@ -317,7 +367,10 @@ def _parse_output(notices: list[str], schema_name: str, table_name: str) -> dict
     # The function logs a temporary physical DDL as ``DDL CREATE TABLE``.
     # It must not be committed as recreate SQL: the canonical source file is
     # the final ``QUERY CREATE WITH FIELDS`` call to etl_source_to_greenplum_new.
-    recreate_sql = _notice_value(notices, "QUERY CREATE WITH FIELDS:", ())
+    recreate_sql = canonical_source_load_sql("\n".join(notices), schema_name, table_name)
+    saved_fields = source_loader_parameters_from_sql(recreate_sql).get("fields", "")
+    if saved_fields and saved_fields.upper() != "ALL":
+        all_fields = saved_fields
     insert_sql = _notice_value(notices, "DML INSERT QUERY:", ("VALUE:", "STATUS:", "QUERY CREATE WITH FIELDS:"))
     target = f'{schema_name.lower()}."{table_name}"'
     return {
@@ -355,6 +408,9 @@ def run_source_loader(engine, payload: dict[str, Any]) -> dict[str, Any]:
     raw_connection = engine.raw_connection()
     cursor = raw_connection.cursor()
     try:
+        # A pooled psycopg2 connection can retain notices from a previous table.
+        if getattr(raw_connection, "notices", None) is not None:
+            raw_connection.notices.clear()
         cursor.execute("""
             SELECT tech_etl.etl_source_to_greenplum_new(
                 v_source_schema_name := %s,

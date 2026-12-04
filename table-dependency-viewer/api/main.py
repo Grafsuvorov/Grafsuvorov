@@ -304,9 +304,14 @@ from fastapi import APIRouter, HTTPException
 router = APIRouter()
 print("BOOT FILE:", __file__)
 DEV_COPY_DAG_ID = "load_from_prod_to_dev"
-DEV_COPY_AIRFLOW_BASE_URL = AIRFLOW_DEV_OLD_BASE_URL or AIRFLOW_DEV_BASE_URL
-DEV_COPY_AIRFLOW_USERNAME = AIRFLOW_DEV_OLD_USERNAME or AIRFLOW_DEV_USERNAME
-DEV_COPY_AIRFLOW_PASSWORD = AIRFLOW_DEV_OLD_PASSWORD or AIRFLOW_DEV_PASSWORD
+# Copying runs an existing DAG on the same Airflow used for ClickHouse loads.
+DEV_COPY_AIRFLOW_BASE_URL = AIRFLOW_DEV_BASE_URL
+DEV_COPY_AIRFLOW_USERNAME = AIRFLOW_DEV_USERNAME
+DEV_COPY_AIRFLOW_PASSWORD = AIRFLOW_DEV_PASSWORD
+# Metadata reconciliation is a separate DAG and keeps its existing connection.
+DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL = AIRFLOW_DEV_OLD_BASE_URL or AIRFLOW_DEV_BASE_URL
+DEV_COPY_SCHEMA_SYNC_AIRFLOW_USERNAME = AIRFLOW_DEV_OLD_USERNAME or AIRFLOW_DEV_USERNAME
+DEV_COPY_SCHEMA_SYNC_AIRFLOW_PASSWORD = AIRFLOW_DEV_OLD_PASSWORD or AIRFLOW_DEV_PASSWORD
 DEV_COPY_TZ = ZoneInfo("Europe/Moscow")
 DEV_COPY_ALLOWED_HOUR_START = 8
 DEV_COPY_ALLOWED_HOUR_END = 21
@@ -4376,9 +4381,9 @@ def get_admin_dev_copy_status(request: Request):
             "configured": bool(DEV_COPY_AIRFLOW_BASE_URL),
         },
         "schema_sync": {
-            "base_url": DEV_COPY_AIRFLOW_BASE_URL,
+            "base_url": DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL,
             "dag_id": DEV_COPY_SCHEMA_SYNC_DAG_ID,
-            "configured": bool(DEV_COPY_AIRFLOW_BASE_URL),
+            "configured": bool(DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL),
         },
         "window": window,
         "restrictions": {
@@ -4496,10 +4501,10 @@ def run_admin_dev_copy_schema_sync_dag(payload: DevCopySchemaSyncPayload, reques
                 raise ValueError("Нужно заполнить author, check_table_schema и check_table_name")
 
         data = trigger_airflow_parametrized_dag(
-            airflow_base_url=DEV_COPY_AIRFLOW_BASE_URL,
+            airflow_base_url=DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL,
             dag_id=DEV_COPY_SCHEMA_SYNC_DAG_ID,
-            username=DEV_COPY_AIRFLOW_USERNAME,
-            password=DEV_COPY_AIRFLOW_PASSWORD,
+            username=DEV_COPY_SCHEMA_SYNC_AIRFLOW_USERNAME,
+            password=DEV_COPY_SCHEMA_SYNC_AIRFLOW_PASSWORD,
             conf=values,
         )
         dag_run_id = str(((data.get("response") or {}).get("dag_run_id") or "")).strip()
@@ -4510,9 +4515,9 @@ def run_admin_dev_copy_schema_sync_dag(payload: DevCopySchemaSyncPayload, reques
                 dag_id=DEV_COPY_SCHEMA_SYNC_DAG_ID,
                 dag_run_id=dag_run_id,
                 message=f"✨ Сверка metadata завершена для {object_label}. Можно идти смотреть результат.",
-                airflow_base_url=DEV_COPY_AIRFLOW_BASE_URL,
-                airflow_username=DEV_COPY_AIRFLOW_USERNAME,
-                airflow_password=DEV_COPY_AIRFLOW_PASSWORD,
+                airflow_base_url=DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL,
+                airflow_username=DEV_COPY_SCHEMA_SYNC_AIRFLOW_USERNAME,
+                airflow_password=DEV_COPY_SCHEMA_SYNC_AIRFLOW_PASSWORD,
             )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -4524,9 +4529,9 @@ def get_admin_dev_copy_schema_sync_dag_status(payload: DevCopySchemaSyncDagStatu
     _require_authenticated(request)
     try:
         data = get_airflow_dev_dag_status(
-            airflow_base_url=DEV_COPY_AIRFLOW_BASE_URL,
-            username=DEV_COPY_AIRFLOW_USERNAME,
-            password=DEV_COPY_AIRFLOW_PASSWORD,
+            airflow_base_url=DEV_COPY_SCHEMA_SYNC_AIRFLOW_BASE_URL,
+            username=DEV_COPY_SCHEMA_SYNC_AIRFLOW_USERNAME,
+            password=DEV_COPY_SCHEMA_SYNC_AIRFLOW_PASSWORD,
             dag_id=DEV_COPY_SCHEMA_SYNC_DAG_ID,
             dag_run_id=payload.dag_run_id,
             auto_unpaused=payload.auto_unpaused,

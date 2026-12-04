@@ -1,0 +1,549 @@
+{
+  "info": {
+    "name": "DWH Prototype Review — MR и STG",
+    "description": "API приложения для КХД и ОХД. Сначала заполните переменные. Запускайте нужные запросы вручную, не всю коллекцию через Runner: запросы 6/7/8 — альтернативы, каждый создаёт реальную задачу. Токены GitLab/YouTrack не требуются клиенту.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "api_base",
+      "value": "http://APP_HOST:15312",
+      "type": "string"
+    },
+    {
+      "key": "email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "mode",
+      "value": "khd",
+      "type": "string"
+    },
+    {
+      "key": "mr_url",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "entity_name",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "direction",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "issue_summary",
+      "value": "Задача через API приложения",
+      "type": "string"
+    },
+    {
+      "key": "release_date",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "parent_issue",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "job_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "review_items_json",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "source_loads_json",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "review_failed",
+      "value": "true",
+      "type": "string"
+    },
+    {
+      "key": "review_mode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "review_mr_url",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "last_issue_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "run_mode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "run_mr_url",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Вход в приложение",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/auth/login",
+        "description": "Email и пароль приложения. Сохраняет Bearer-токен только в переменных Postman.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{login_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('login_body', JSON.stringify({email: pm.variables.get('email'), password: pm.variables.get('password')}));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.collectionVariables.set('access_token', data.access_token);",
+              "}",
+              "pm.test('Вход успешен', () => pm.expect(pm.response.code).to.equal(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Серверы источников STG",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{api_base}}/api/admin/prototype-review/source-load/servers?mode={{mode}}",
+        "description": "Выберите server_id из ответа. Запрос читает каталог DEV выбранного контура."
+      }
+    },
+    {
+      "name": "3. Проверка MR — запустить",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/run-start",
+        "description": "Запускает SQL в DEV. Создания YouTrack-задачи здесь нет. Затем вручную повторяйте запрос 4.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{run_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('run_body', JSON.stringify({",
+              "  mode: pm.variables.get('mode'), mr_input: pm.variables.get('mr_url'),",
+              "  entity_name: pm.variables.get('entity_name') || '', create_issue: false",
+              "}));",
+              "// Старый результат MR не должен попасть в новую задачу.",
+              "pm.collectionVariables.set('review_items_json', '[]');",
+              "pm.collectionVariables.set('review_failed', 'true');",
+              "pm.collectionVariables.set('review_mr_url', '');",
+              "pm.collectionVariables.set('job_id', '');",
+              "pm.collectionVariables.set('run_mode', pm.variables.get('mode'));",
+              "pm.collectionVariables.set('run_mr_url', pm.variables.get('mr_url'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) pm.collectionVariables.set('job_id', pm.response.json().job_id || '');",
+              "pm.test('Получен job_id', () => pm.expect(pm.collectionVariables.get('job_id')).to.be.a('string').and.not.empty);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Проверка MR — статус и результат",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{api_base}}/api/admin/prototype-review/run-status/{{job_id}}",
+        "description": "queued/running — продолжайте опрос примерно раз в секунду. item_statuses содержит статусы объектов. completed — смотрите result, а не только HTTP 200. Результат автоматически готовится для запросов создания задачи."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code !== 200) throw new Error('Не удалось получить статус: ' + pm.response.text());",
+              "const data = pm.response.json();",
+              "pm.collectionVariables.set('run_status', data.status);",
+              "if (data.status === 'error') throw new Error(data.error || 'Review завершилось ошибкой');",
+              "if (data.status === 'completed') {",
+              "  const result = data.result || {};",
+              "  if (result.mapping_required) throw new Error('Нужно сопоставить SQL-алгоритмы сущностям; сделайте это в интерфейсе или передайте sql_variant_mappings в run-start.');",
+              "  const rows = result.review_items || [];",
+              "  const failed = rows.some(i => i.execution?.status === 'error' || i.preparation?.status === 'error'",
+              "    || i.validation_errors?.length || Number(i.checks?.duplicate_groups || 0) > 0",
+              "    || (!i.is_clickhouse_view && i.execution?.status === 'skipped')",
+              "    || (i.warnings || []).some(w => String(w).startsWith('Не удалось посчитать строки/дубли в DEV:')));",
+              "  pm.collectionVariables.set('review_failed', String(failed || Boolean(result.validation_errors?.length)));",
+              "  pm.collectionVariables.set('review_mode', pm.collectionVariables.get('run_mode'));",
+              "  pm.collectionVariables.set('review_mr_url', pm.collectionVariables.get('run_mr_url'));",
+              "  pm.collectionVariables.set('review_items_json', JSON.stringify(rows.map(i => ({",
+              "    item_id: i.item_id, target_fqn: i.target_fqn, path: i.path, paths: i.paths || [],",
+              "    sql_fingerprint: i.sql_fingerprint, sql_variant_mode: i.sql_variant_mode, variant_key: i.variant_key,",
+              "    object_type: i.object_type, table_id: i.table_id, is_new: i.is_new,",
+              "    entity_name: i.entity_names?.length ? i.entity_names.join(', ') : i.entity_name || '',",
+              "    key_attributes: i.key_attributes || [], scd_type: i.scd_type || 'scd1', version_key: i.version_key || [],",
+              "    filter: i.filter || '', null_conditions: i.null_conditions || [],",
+              "    duration_sec: i.duration_sec, row_count: i.checks?.row_count, duplicate_groups: i.checks?.duplicate_groups,",
+              "    copy_to_clickhouse: false, stand_dev: true, stand_prod: true",
+              "  }))));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. STG — сгенерировать одну таблицу",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/source-load/run",
+        "description": "Перед отправкой замените пример на свою таблицу и server_id из запроса 2. Запрос выполняет загрузку в DEV и может пересоздать target. Успешный результат добавляется в source_loads_json. Для нескольких STG меняйте тело и повторяйте запрос, затем создайте одну задачу.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mode\": \"{{mode}}\",\n  \"target_schema\": \"stg\",\n  \"target_table\": \"RAL_ZAL_RESIDUES\",\n  \"source_schema\": \"SAPSR3\",\n  \"source_table\": \"ZAL_RESIDUES\",\n  \"server_id\": 1,\n  \"fields\": \"MANDT,GJAHR,PORT\",\n  \"distribution_field\": \"RN\",\n  \"primary_key\": \"MANDT, GJAHR, PORT\",\n  \"entity_name\": \"{{entity_name}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code !== 200) throw new Error('Генерация не завершилась: ' + pm.response.text());",
+              "const data = pm.response.json();",
+              "if (data.status !== 'ok' || !data.recreate_sql) throw new Error(data.error || 'Нет SQL успешной генерации');",
+              "const input = JSON.parse(pm.variables.replaceIn(pm.request.body.raw));",
+              "const load = { ...input, fields: data.fields || input.fields, load_status: data.status,",
+              "  recreate_sql: data.recreate_sql, insert_sql: data.insert_sql || '', truncate_sql: data.truncate_sql || '',",
+              "  yaml_content: data.yaml_content || '', yaml_contents: data.yaml_contents || {} };",
+              "const previous = JSON.parse(pm.collectionVariables.get('source_loads_json') || '[]');",
+              "const key = value => [value.mode, value.target_schema, value.target_table].join('.').toLowerCase();",
+              "pm.collectionVariables.set('source_loads_json', JSON.stringify([...previous.filter(v => key(v) !== key(load)), load]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Создать задачу только по MR",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/create-issue",
+        "description": "Создаёт реальную задачу YouTrack и публикует файлы/MR через приложение. Автоматического повтора нет. Проверьте issue.issue_id и вложенные ошибки meta_error, meta_mr_error, dbt_registry_error; при тайм-ауте сначала убедитесь, не создана ли уже задача.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{create_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const kind = \"mr\";",
+              "const mode = pm.variables.get('mode');",
+              "const direction = pm.variables.get('direction') || '';",
+              "if (!direction.trim()) throw new Error('Заполните direction — Дашборд КХД/Направление');",
+              "const review = kind === 'stg' ? [] : JSON.parse(pm.collectionVariables.get('review_items_json') || '[]');",
+              "const loads = kind === 'mr' ? [] : JSON.parse(pm.collectionVariables.get('source_loads_json') || '[]');",
+              "if (kind !== 'stg') {",
+              "  if (pm.collectionVariables.get('review_failed') !== 'false' || !review.length) throw new Error('Сначала завершите успешную проверку MR');",
+              "  if (pm.collectionVariables.get('review_mode') !== mode || pm.collectionVariables.get('review_mr_url') !== pm.variables.get('mr_url')) throw new Error('Контур или MR изменён — повторите review');",
+              "  for (const item of review) {",
+              "    if (mode === 'khd' && !item.entity_name?.trim()) throw new Error('Заполните entity_name для ' + item.target_fqn);",
+              "    if ((item.object_type || 'TABLE') === 'TABLE' && !item.key_attributes?.length) throw new Error('Заполните key_attributes для ' + item.target_fqn + ' и перепроверьте строки/дубли');",
+              "    if (item.scd_type === 'scd2' && !item.version_key?.length) throw new Error('Заполните version_key для ' + item.target_fqn);",
+              "  }",
+              "}",
+              "if (kind !== 'mr' && !loads.length) throw new Error('Сначала сгенерируйте STG');",
+              "if (loads.some(v => v.mode !== mode)) throw new Error('В source_loads_json есть другой контур. Уберите лишние таблицы.');",
+              "const body = {mode, mr_input: kind === 'stg' ? '' : pm.variables.get('mr_url'),",
+              "  issue_summary: pm.variables.get('issue_summary'), direction,",
+              "  release_date: pm.variables.get('release_date') || null, parent_issue: pm.variables.get('parent_issue') || null,",
+              "  review_items: review, source_loads: loads, expected_source_load_count: loads.length};",
+              "if (kind === 'combined') body.task_kind = 'combined';",
+              "pm.variables.set('create_body', JSON.stringify(body));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code !== 200) throw new Error('Ошибка создания: ' + pm.response.text());",
+              "const data = pm.response.json();",
+              "pm.test('Задача создана', () => pm.expect(data.issue?.issue_id).to.be.a('string').and.not.empty);",
+              "if (data.issue?.issue_id) pm.collectionVariables.set('last_issue_id', data.issue.issue_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Создать одну задачу по всем STG",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/create-issue",
+        "description": "Создаёт реальную задачу YouTrack и публикует файлы/MR через приложение. Автоматического повтора нет. Проверьте issue.issue_id и вложенные ошибки meta_error, meta_mr_error, dbt_registry_error; при тайм-ауте сначала убедитесь, не создана ли уже задача.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{create_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const kind = \"stg\";",
+              "const mode = pm.variables.get('mode');",
+              "const direction = pm.variables.get('direction') || '';",
+              "if (!direction.trim()) throw new Error('Заполните direction — Дашборд КХД/Направление');",
+              "const review = kind === 'stg' ? [] : JSON.parse(pm.collectionVariables.get('review_items_json') || '[]');",
+              "const loads = kind === 'mr' ? [] : JSON.parse(pm.collectionVariables.get('source_loads_json') || '[]');",
+              "if (kind !== 'stg') {",
+              "  if (pm.collectionVariables.get('review_failed') !== 'false' || !review.length) throw new Error('Сначала завершите успешную проверку MR');",
+              "  if (pm.collectionVariables.get('review_mode') !== mode || pm.collectionVariables.get('review_mr_url') !== pm.variables.get('mr_url')) throw new Error('Контур или MR изменён — повторите review');",
+              "  for (const item of review) {",
+              "    if (mode === 'khd' && !item.entity_name?.trim()) throw new Error('Заполните entity_name для ' + item.target_fqn);",
+              "    if ((item.object_type || 'TABLE') === 'TABLE' && !item.key_attributes?.length) throw new Error('Заполните key_attributes для ' + item.target_fqn + ' и перепроверьте строки/дубли');",
+              "    if (item.scd_type === 'scd2' && !item.version_key?.length) throw new Error('Заполните version_key для ' + item.target_fqn);",
+              "  }",
+              "}",
+              "if (kind !== 'mr' && !loads.length) throw new Error('Сначала сгенерируйте STG');",
+              "if (loads.some(v => v.mode !== mode)) throw new Error('В source_loads_json есть другой контур. Уберите лишние таблицы.');",
+              "const body = {mode, mr_input: kind === 'stg' ? '' : pm.variables.get('mr_url'),",
+              "  issue_summary: pm.variables.get('issue_summary'), direction,",
+              "  release_date: pm.variables.get('release_date') || null, parent_issue: pm.variables.get('parent_issue') || null,",
+              "  review_items: review, source_loads: loads, expected_source_load_count: loads.length};",
+              "if (kind === 'combined') body.task_kind = 'combined';",
+              "pm.variables.set('create_body', JSON.stringify(body));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code !== 200) throw new Error('Ошибка создания: ' + pm.response.text());",
+              "const data = pm.response.json();",
+              "pm.test('Задача создана', () => pm.expect(data.issue?.issue_id).to.be.a('string').and.not.empty);",
+              "if (data.issue?.issue_id) pm.collectionVariables.set('last_issue_id', data.issue.issue_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Создать общую задачу MR + STG",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/create-combined-issue",
+        "description": "Создаёт реальную задачу YouTrack и публикует файлы/MR через приложение. Автоматического повтора нет. Проверьте issue.issue_id и вложенные ошибки meta_error, meta_mr_error, dbt_registry_error; при тайм-ауте сначала убедитесь, не создана ли уже задача.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{create_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const kind = \"combined\";",
+              "const mode = pm.variables.get('mode');",
+              "const direction = pm.variables.get('direction') || '';",
+              "if (!direction.trim()) throw new Error('Заполните direction — Дашборд КХД/Направление');",
+              "const review = kind === 'stg' ? [] : JSON.parse(pm.collectionVariables.get('review_items_json') || '[]');",
+              "const loads = kind === 'mr' ? [] : JSON.parse(pm.collectionVariables.get('source_loads_json') || '[]');",
+              "if (kind !== 'stg') {",
+              "  if (pm.collectionVariables.get('review_failed') !== 'false' || !review.length) throw new Error('Сначала завершите успешную проверку MR');",
+              "  if (pm.collectionVariables.get('review_mode') !== mode || pm.collectionVariables.get('review_mr_url') !== pm.variables.get('mr_url')) throw new Error('Контур или MR изменён — повторите review');",
+              "  for (const item of review) {",
+              "    if (mode === 'khd' && !item.entity_name?.trim()) throw new Error('Заполните entity_name для ' + item.target_fqn);",
+              "    if ((item.object_type || 'TABLE') === 'TABLE' && !item.key_attributes?.length) throw new Error('Заполните key_attributes для ' + item.target_fqn + ' и перепроверьте строки/дубли');",
+              "    if (item.scd_type === 'scd2' && !item.version_key?.length) throw new Error('Заполните version_key для ' + item.target_fqn);",
+              "  }",
+              "}",
+              "if (kind !== 'mr' && !loads.length) throw new Error('Сначала сгенерируйте STG');",
+              "if (loads.some(v => v.mode !== mode)) throw new Error('В source_loads_json есть другой контур. Уберите лишние таблицы.');",
+              "const body = {mode, mr_input: kind === 'stg' ? '' : pm.variables.get('mr_url'),",
+              "  issue_summary: pm.variables.get('issue_summary'), direction,",
+              "  release_date: pm.variables.get('release_date') || null, parent_issue: pm.variables.get('parent_issue') || null,",
+              "  review_items: review, source_loads: loads, expected_source_load_count: loads.length};",
+              "if (kind === 'combined') body.task_kind = 'combined';",
+              "pm.variables.set('create_body', JSON.stringify(body));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code !== 200) throw new Error('Ошибка создания: ' + pm.response.text());",
+              "const data = pm.response.json();",
+              "pm.test('Задача создана', () => pm.expect(data.issue?.issue_id).to.be.a('string').and.not.empty);",
+              "if (data.issue?.issue_id) pm.collectionVariables.set('last_issue_id', data.issue.issue_id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Проверить строки и дубли объекта после изменения ключей",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{api_base}}/api/admin/prototype-review/check-table",
+        "description": "Замените item_id и target_fqn на значения из review, укажите новые ключи. Результат checks нужно учесть в review_items_json; SQL из MR этим запросом не выполняется.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mode\": \"{{mode}}\",\n  \"mr_input\": \"{{mr_url}}\",\n  \"item_id\": \"dm.example::TABLE\",\n  \"target_fqn\": \"dm.example\",\n  \"key_attributes\": [\n    \"id\"\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

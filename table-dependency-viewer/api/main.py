@@ -156,6 +156,7 @@ from .services.dev_meta import (
     assert_dev_meta_lock_owner,
     deploy_dev_meta_file,
     generate_dev_meta_yaml,
+    preserve_click_schedule,
     get_airflow_dev_dag_status,
     get_dev_meta_files,
     get_dev_meta_status,
@@ -2079,7 +2080,8 @@ def run_admin_prototype_source_load(payload, request: Request):
         for form_field in ("source_schema_name", "source_table_name", "fields", "primary_key", "distribution_field"):
             yaml_payload.pop(form_field, None)
         if result.get("status") == "ok":
-            yaml_payload["depends_on"] = {"raw_ext": [f'{payload.target_table}_READ']}
+            external_schema = "dict_raw_ext" if str(payload.target_schema).strip().lower() == "dict_stg" else "raw_ext"
+            yaml_payload["depends_on"] = {external_schema: [f'{payload.target_table}_READ']}
         result["yaml_contents"] = {}
         for name, prepared_yaml in prepared_yamls.items():
             identity = yaml.safe_load(prepared_yaml)
@@ -3825,6 +3827,26 @@ def get_admin_dev_meta_file(payload: DevMetaFilePayload, request: Request):
         raise HTTPException(status_code=404, detail="Файл не найден")
 
 
+def _existing_click_meta_payload(schema_name: str, file_name: str) -> dict:
+    if Path(file_name).name != file_name:
+        raise ValueError("Некорректное имя файла ClickHouse metadata")
+    content = None
+    if GITLAB_TOKEN and GITLAB_PROJECT:
+        path = f"{str(CLICK_META_GIT_ROOT).strip('/')}/{schema_name}/{file_name}"
+        content = _prototype_gitlab_file_content(project=_parse_gitlab_project(GITLAB_PROJECT),
+            token=GITLAB_TOKEN, file_path=path, ref="develop")
+    if content is None:
+        try:
+            content = read_dev_meta_file(base_dir=BASE_DIR, root_value=CLICK_META_DIR,
+                                        schema_name=schema_name, file_name=file_name)["content"]
+        except FileNotFoundError:
+            return {}
+    value = yaml.safe_load(content or "") or {}
+    if not isinstance(value, dict):
+        raise ValueError("Существующий конфиг ClickHouse должен быть YAML-объектом")
+    return value
+
+
 @router.post("/api/admin/dev-meta/generate")
 def generate_admin_dev_meta(payload: DevMetaGeneratePayload, request: Request):
     user = _require_dev_meta_role(request)
@@ -3838,6 +3860,8 @@ def generate_admin_dev_meta(payload: DevMetaGeneratePayload, request: Request):
             order_by=payload.order_by,
             dag_tags=payload.dag_tags,
         )
+        existing = _existing_click_meta_payload(str(payload.schema_name_click).strip().lower(), result["file_name"])
+        result["payload"] = preserve_click_schedule(dict(result.get("payload") or {}), existing)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     payload_data = dict(result.get("payload") or {})

@@ -251,6 +251,16 @@ def _build_prod_schedule(entity_last_load: Any, schema_name_gp: str) -> str | No
     return None
 
 
+def preserve_click_schedule(generated: dict, existing: dict) -> dict:
+    """Regeneration updates columns, without resetting an existing schedule."""
+    saved = existing.get("dag_schedule_interval")
+    if not isinstance(saved, dict):
+        return generated
+    result = dict(generated)
+    result["dag_schedule_interval"] = {**(generated.get("dag_schedule_interval") or {}), **saved}
+    return result
+
+
 def _validate_required_tech_fields(column_names: list[str]) -> None:
     normalized_columns = {str(name or "").strip().lower() for name in column_names if str(name or "").strip()}
     missing_fields = sorted(REQUIRED_TECH_FIELDS - normalized_columns)

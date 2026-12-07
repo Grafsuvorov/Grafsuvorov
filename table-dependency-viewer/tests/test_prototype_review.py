@@ -1887,7 +1887,7 @@ class SourceLoadEntityIdentityTests(unittest.TestCase):
     def prepare(self, names=None, **kwargs):
         return stg_source_loader.prepare_source_load_yaml_contents(
             engine=kwargs.pop("engine", self.Engine()), yaml_content=kwargs.pop("yaml_content", self.yaml_text()),
-            entity_names=names or ["FIRST", "SECOND", "THIRD"], schema_name="stg", table_name="target", **kwargs,
+            entity_names=names or ["FIRST", "SECOND", "THIRD"], schema_name=kwargs.pop("schema_name", "stg"), table_name="target", **kwargs,
         )
 
     def test_each_entity_has_own_ids_and_plain_name(self):
@@ -1904,6 +1904,23 @@ class SourceLoadEntityIdentityTests(unittest.TestCase):
             self.assertIn(f"entity_name: {name}\n", content)
             self.assertNotIn(f'entity_name: "{name}"', content)
             self.assertIn("sql_query_insert_init: meta/FIRST/stg/target/insert.sql", content)
+
+    def test_old_dict_stg_draft_dependency_is_corrected_before_publication(self):
+        original = self.yaml_text().replace('table_schema: stg', 'table_schema: dict_stg') + 'depends_on:\n  raw_ext:\n    - target_READ\n'
+        def parse(value):
+            result = self.parse_yaml(value)
+            if '\n  raw_ext:' in value:
+                result['depends_on'] = {'raw_ext': ['target_READ']}
+            return result
+        with (
+            patch.object(entity_dev_meta.yaml, 'safe_load', side_effect=parse),
+            patch.object(entity_dev_meta, '_lookup_entity_id', side_effect=lambda _, n: {'FIRST': 11, 'SECOND': 22, 'THIRD': 33}[n]),
+            patch.object(entity_dev_meta, '_reserve_next_table_id', side_effect=[102, 103]),
+        ):
+            contents = self.prepare(yaml_content=original, schema_name='dict_stg')
+        for content in contents.values():
+            self.assertIn('depends_on:\n  dict_raw_ext:\n    - target_READ', content)
+            self.assertNotIn('\n  raw_ext:', content)
 
     def test_preview_ids_are_reused_on_issue_creation(self):
         drafts = {name: self.yaml_text(name, tid, eid) for name, tid, eid in
@@ -2072,18 +2089,18 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
             super().__init__(detail)
             self.status_code = status_code
 
-    def run_loader(self, existing=None, git_exists=False, git_error=None):
+    def run_loader(self, existing=None, git_exists=False, git_error=None, target_schema="stg"):
         events = []
         engine = SourceLoadEntityIdentityTests.Engine(existing=existing)
         def read(**kwargs):
             if git_error:
                 raise git_error
             if git_exists and kwargs["entity_name"] == "FIRST":
-                return {"yaml_content": SourceLoadEntityIdentityTests.yaml_text(table_id=501)}
+                return {"yaml_content": SourceLoadEntityIdentityTests.yaml_text(table_id=501).replace("table_schema: stg", f"table_schema: {target_schema}")}
             raise self.MissingYaml()
         def init(**kwargs):
             events.append("init")
-            return {"yaml_content": SourceLoadEntityIdentityTests.yaml_text()}
+            return {"yaml_content": SourceLoadEntityIdentityTests.yaml_text().replace("table_schema: stg", f"table_schema: {target_schema}")}
         def load(dev_engine, payload):
             events.append("load")
             self.assertEqual(payload["entity_name"], "FIRST")
@@ -2101,7 +2118,7 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
         nodes = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name in {
             "_prototype_prepare_source_load_yamls", "run_admin_prototype_source_load"}]
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "api/main.py", "exec"), namespace)
-        data = dict(entity_name="FIRST, SECOND", target_schema="stg", target_table="target", server_id=6,
+        data = dict(entity_name="FIRST, SECOND", target_schema=target_schema, target_table="target", server_id=6,
             source_schema="SRC", source_table="SOURCE_TARGET", fields="ID,SOURCE_NAME", primary_key="id", distribution_field="id")
         payload = SimpleNamespace(**data, model_dump=lambda: dict(data))
         with (
@@ -2124,6 +2141,13 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
         for content in contents.values():
             for field in stg_source_loader.SOURCE_FORM_YAML_FIELDS:
                 self.assertNotIn(field, content)
+
+    def test_source_dependency_schema_matches_target_for_all_entities(self):
+        for schema, external in (("stg", "raw_ext"), ("dict_stg", "dict_raw_ext")):
+            with self.subTest(schema=schema):
+                result, _ = self.run_loader(target_schema=schema)
+                for content in result['yaml_contents'].values():
+                    self.assertEqual(json.loads(content)['depends_on'], {external: ['target_READ']})
 
     def test_missing_yaml_keeps_catalog_ids_for_each_entity(self):
         result, events = self.run_loader(existing={11: 501, 22: 702})

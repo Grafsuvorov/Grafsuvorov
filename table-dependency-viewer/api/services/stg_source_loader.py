@@ -162,6 +162,11 @@ def prepare_source_load_yaml_contents(
         content = replace_field(str(yaml_content), "entity_name", scalar)
         for key, value in identities[name].items():
             content = replace_field(content, key, value)
+        # Also correct source-load drafts generated before the dict_stg fix.
+        dependencies = primary.get("depends_on") or {}
+        if schema_name.lower() == "dict_stg" and "raw_ext" in dependencies and "dict_raw_ext" not in dependencies:
+            block = re.compile(r"(?m)^depends_on:[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*")
+            content = block.sub(lambda match: re.sub(r"(?m)^([ \t]+)raw_ext:", r"\1dict_raw_ext:", match[0]), content)
         result[name] = clean_source_load_yaml(content).rstrip() + "\n"
     return result
 

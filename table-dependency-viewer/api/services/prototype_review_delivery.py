@@ -98,7 +98,9 @@ def publish_dbt_registry(
         model_sql = sql_by_target.get(str(item.get("item_id") or target_fqn).lower())
         if object_type == "VIEW" and not model_sql:
             raise ValueError(f"Не найден SQL представления `{target_fqn}` для публикации в dbt")
-        if model_sql:
+        # JDBC STG loads are described by registry YAML, not a loader SQL model.
+        registry_only = schema_name.lower() in {"stg", "dict_stg"} and bool(item.get("source_load_sql"))
+        if model_sql and not registry_only:
             dbt_files[model_sql_path] = {"target_fqn": target_fqn, "file_path": model_sql_path, "file_kind": "model_sql", "content": model_sql + "\n"}
         if object_type == "VIEW":
             continue

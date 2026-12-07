@@ -208,6 +208,8 @@ def source_loader_metadata(metadata: dict, sql: str = "") -> tuple[dict, str]:
     """Use the saved source projection, never physical DEV columns."""
     nested_source = metadata.get("source")
     result = {**(nested_source if isinstance(nested_source, dict) else {}), **metadata}
+    if result.get("source_type") == "jdbc":
+        result.setdefault("distribution_field", "RN")
     projection = next((result.get(key) for key in ("fields", "fields_list", "source_fields", "source_fields_list")
                        if result.get(key)), None)
     if isinstance(projection, list):
@@ -221,6 +223,21 @@ def source_loader_metadata(metadata: dict, sql: str = "") -> tuple[dict, str]:
             result[key] = value
     result["fields"] = str(projection or "ALL")
     return result, origin
+
+
+def restore_source_server_id(engine, metadata: dict) -> dict:
+    """Registry-only STG has a server alias; resolve the form's numeric ID."""
+    alias = str(metadata.get("source_server_alias") or "").strip()
+    if metadata.get("source_id") is not None or not alias:
+        return metadata
+    with engine.connect() as conn:
+        servers = conn.execute(text("SELECT * FROM tech_etl.source_servers_meta")).mappings().all()
+    matches = [row for row in servers if alias in {
+        str(row.get(key) or "").strip() for key in ("source_server_alias", "server_name", "name")
+    }]
+    if len(matches) != 1:
+        raise ValueError(f"Не удалось однозначно определить сервер источника по алиасу {alias}")
+    return {**metadata, "source_id": matches[0]["server_id"]}
 
 
 def _identifier(value: str, label: str) -> str:

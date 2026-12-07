@@ -77,7 +77,7 @@ class SourceBatchTests(unittest.TestCase):
         self.assertEqual([i["target_fqn"] for i in calls[0]["review_items"]], ["dm.Report", "stg.First", "stg.Second"])
         self.assertEqual(calls[0]["review_items"][1]["key_attributes"], ["ID", "/BIC/KEY"])
 
-    def test_ohd_source_sql_and_registry_are_published_without_duplicate_insert(self):
+    def test_ohd_source_publishes_registry_and_dq_without_loader_sql(self):
         import api.services.prototype_review_delivery as delivery
         requests = []
         def git(**kw):
@@ -90,10 +90,9 @@ class SourceBatchTests(unittest.TestCase):
         commit = next(r for r in requests if r["path"] == "repository/commits")
         actions = commit["payload"]["actions"]
         models = [a for a in actions if a["file_path"].endswith(("stg.first.sql", "stg.second.sql"))]
-        self.assertEqual(len(models), 2)
-        for model in models:
-            self.assertEqual(model["content"].count("etl_source_to_greenplum_new"), 1)
-            self.assertNotIn("INSERT INTO", model["content"])
+        self.assertEqual(models, [])
+        self.assertFalse(any("etl_source_to_greenplum_new" in a.get("content", "") for a in actions))
+        self.assertEqual(len([a for a in actions if "duplicates" in a["file_path"]]), 2)
         registries = [a for a in actions if a["file_path"].endswith(("stg.first.yml", "stg.second.yml"))]
         self.assertEqual(len(registries), 2)
         self.assertTrue(all("  entity:" not in a["content"] for a in registries))
@@ -173,7 +172,7 @@ class SourceBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ожидалось 2, получено 0"):
             create_prototype_review_issue(payload, None, dependencies=fixtures.PrototypeIssueWorkflowTests.dependencies())
 
-    def test_khd_dbt_commit_contains_diff_and_both_stg_models_and_registries(self):
+    def test_khd_dbt_commit_keeps_diff_sql_and_stg_registries_without_loader_sql(self):
         import os
         import api.services.prototype_review_delivery as delivery
         requests = []
@@ -190,8 +189,31 @@ class SourceBatchTests(unittest.TestCase):
             publish_dbt_registry(task_id="DWH-19", author="eng", review_items=items, changed_files=files)
         actions = next(r["payload"]["actions"] for r in requests if r["path"] == "repository/commits")
         for target in ("ods/ods.report", "stg/stg.first", "stg/stg.second"):
-            self.assertTrue(any(a["file_path"].endswith(target + ".sql") for a in actions), target)
+            self.assertEqual(any(a["file_path"].endswith(target + ".sql") for a in actions), target.startswith("ods/"), target)
             self.assertTrue(any(a["file_path"].endswith(target + ".yml") for a in actions), target)
+        self.assertFalse(any("etl_source_to_greenplum_new" in a.get("content", "") for a in actions))
+
+    def test_both_source_schemas_in_both_modes_publish_no_loader_models(self):
+        import os
+        import api.services.prototype_review_delivery as delivery
+        for mode in ('khd', 'ohd'):
+            for schema in ('stg', 'dict_stg'):
+                with self.subTest(mode=mode, schema=schema):
+                    requests = []
+                    value = load(mode=mode)
+                    value['target_schema'] = schema
+                    value['source_filter'] = 'ID > 0'
+                    with patch.dict(os.environ, {'DBT_GITLAB_TOKEN': 'token', 'DBT_GITLAB_PROJECT': 'khd/dbt'}), patch.object(delivery, 'resource_exists', return_value=False), patch.object(delivery, 'file_content', return_value=None), patch.object(delivery, '_gitlab_json_request', side_effect=lambda **kw: requests.append(kw) or ({} if kw['method'] != 'GET' else [])):
+                        publish_dbt_registry(task_id='SDS-1' if mode == 'ohd' else 'DWH-1', author='eng',
+                            review_items=source_dbt_items([value]), mode=mode, gitlab_project='ohd/dbt',
+                            gitlab_token='token', gitlab_api_url='https://git.example/api/v4')
+                    actions = next(r['payload']['actions'] for r in requests if r['path'] == 'repository/commits')
+                    self.assertFalse(any('etl_source_to_greenplum_new' in a.get('content', '') for a in actions))
+                    self.assertFalse(any(a['file_path'].endswith(f'{schema}/{schema}.first.sql') for a in actions))
+                    self.assertTrue(any('duplicates.sql' in a['file_path'] for a in actions))
+                    registry = next(a['content'] for a in actions if a['file_path'].endswith('.yml'))
+                    self.assertIn('source_type: jdbc', registry)
+                    self.assertIn('source_filter: |-\n      ID > 0', registry)
 
     def test_combined_task_rejects_empty_sources_or_mr_before_external_calls(self):
         for sources, mr in (([], "78"), ([load()], "")):

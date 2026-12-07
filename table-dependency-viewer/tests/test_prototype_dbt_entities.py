@@ -133,6 +133,23 @@ class JdbcSourceRegistryTests(unittest.TestCase):
         self.assertEqual(meta['source_filter'], 'ID > 0')
         self.assertEqual(meta['source_table_name'], '/RUSAL/LFA1_HIST')
 
+    def test_registry_only_source_resolves_server_id_without_a_sql_model(self):
+        from api.services.stg_source_loader import restore_source_server_id
+        class Engine:
+            def connect(self): return self
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query):
+                return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: [
+                    {'server_id': 3, 'server_name': 'oracle_perptr2db'},
+                    {'server_id': 4, 'server_name': 'different'}]))
+        metadata, _ = source_loader_metadata({'source': {'source_type': 'jdbc', 'source_server_alias': 'oracle_perptr2db', 'source_table_name': '/RUSAL/LFA1_HIST'}, 'unique_key': ['MANDT']})
+        restored = restore_source_server_id(Engine(), metadata)
+        self.assertEqual(restored['source_id'], 3)
+        self.assertEqual(restored['distribution_field'], 'RN')
+        self.assertEqual(restored['unique_key'], ['MANDT'])
+        self.assertEqual(restored['source_table_name'], '/RUSAL/LFA1_HIST')
+
     def test_schema_spelling_and_empty_filter_are_preserved(self):
         load = self.load('khd')
         load.update(target_schema='DICT_STG', source_filter='')

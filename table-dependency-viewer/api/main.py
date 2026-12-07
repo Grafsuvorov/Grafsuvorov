@@ -1888,7 +1888,7 @@ def get_admin_prototype_source_tables(target_schema: str, request: Request, mode
 
 def get_admin_prototype_source_table_details(target_schema: str, target_table: str, request: Request, mode: str = "khd"):
     """Restore the saved source projection from YAML or canonical loader SQL."""
-    from .services.stg_source_loader import source_loader_metadata
+    from .services.stg_source_loader import source_loader_metadata, restore_source_server_id
     user = _require_authenticated(request)
     try:
         if mode == "ohd":
@@ -1914,6 +1914,9 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                 if isinstance(raw_metadata, dict):
                     metadata = {**raw_metadata, **(raw_metadata.get("relation") or {})}
             metadata, fields_source = source_loader_metadata(metadata, source_sql or "")
+            if metadata.get("source_server_alias") and metadata.get("source_id") is None:
+                with _prototype_source_engine(mode) as source_engine:
+                    metadata = restore_source_server_id(source_engine, metadata)
             return {"table_name": selected["table_name"], "found": bool(tables or source_sql or source_yaml),
                     "fields": metadata["fields"], "fields_source": fields_source,
                     "metadata": metadata, "entity_name": "", "entity_id": None}
@@ -1978,6 +1981,7 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                     ref=DBT_GITLAB_TARGET_BRANCH or "main")
                 saved_sql = dbt_sql or saved_sql
         metadata, fields_source = source_loader_metadata(metadata, saved_sql)
+        metadata = restore_source_server_id(dev_engine, metadata)
         return {
             "found": bool(tables or meta_row),
             "table_name": selected["table_name"],

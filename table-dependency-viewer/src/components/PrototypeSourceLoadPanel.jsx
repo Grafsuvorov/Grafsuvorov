@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { adminApi } from "../api/admin.js";
 import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel } from "../utils/prototypeSourceBatch.js";
 
-const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", distribution_field: "RN", primary_key: "", entity_name: "" };
+const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", entity_name: "" };
 
 const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onReady, onBusy, onLookupBusy }, ref) {
   const [form, setForm] = useState(INITIAL);
@@ -100,7 +100,8 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
       </label>
       {input("source_schema", "Схема источника", "SAPSR3")}
       {input("source_table", "Таблица источника", "/BIC/ATR_TO13000")}
-      {!isOhd && <div>{input("entity_name", "Сущности / расписания", "TRANSPORTATION, TWO_HOURS")}<span className="muted">Несколько — через запятую. Для каждой будет свой YAML.</span></div>}
+      <div>{input("entity_name", isOhd ? "Сущность (необязательно)" : "Сущности / расписания", "TRANSPORTATION, TWO_HOURS")}<span className="muted">Несколько — через запятую.</span></div>
+      <label className="prototype-step-field"><span className="slow-select-label">Фильтр источника для dbt (необязательно)</span><textarea className="slow-entity-select" value={form.source_filter} onChange={(e) => change("source_filter", e.target.value)} placeholder={`"MANDT" = '700'`} /></label>
       <div>{input("primary_key", "Первичный ключ", "REQUEST, DATAPAKID, RECORD")}<span className="muted">Несколько полей — через запятую или ||.</span></div>
       {input("distribution_field", "Ключ распределения", "RN")}
       <label className="prototype-step-field"><span className="slow-select-label">Сервер источника</span><select className="slow-entity-select" value={form.server_id} onChange={(e) => change("server_id", e.target.value)}><option value="">Выберите сервер</option>{servers.map((s) => <option key={s.server_id} value={s.server_id}>{s.server_name} · ID {s.server_id}</option>)}</select></label>

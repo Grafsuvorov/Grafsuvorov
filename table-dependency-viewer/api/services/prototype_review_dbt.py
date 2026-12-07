@@ -203,10 +203,27 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
         legacy_filters = [str(value).strip() for value in (item.get("filters") or []) if str(value).strip()]
         dq_filter = legacy_filters[0] if legacy_filters else ""
     lines = ["relation:", "  # наименование схемы", f"  schema_name: {schema_name}", "  # наименование таблицы", f"  table_name: {table_name}", "  # тип scd (scd1, scd2)", f"  scd_type: {scd_type}", "  unique_key: # список полей уникального ключа", *[f"    - {value}" for value in unique_key]]
+    source = item.get("source") if schema_name.lower() in {"stg", "dict_stg"} else None
+    if source:
+        tags = list(dict.fromkeys([schema_name, *entities, *([source["source_server_alias"]] if item.get("review_mode") == "ohd" else [])]))
+        lines.insert(5, f"  tags: {json.dumps(tags, ensure_ascii=False)}")
+        # JDBC STG registries always use SCD1 and the technical RN column.
+        lines = ["  scd_type: scd1" if line.startswith("  scd_type:") else line for line in lines]
+        key_start = lines.index("  unique_key: # список полей уникального ключа")
+        lines[key_start + 1:key_start + 1 + len(unique_key)] = [f"    - {json.dumps(value, ensure_ascii=False)}" for value in unique_key]
     if entities:
         lines.extend(["  entity:", *[f"    - {value}" for value in entities]])
     if scd_type == "scd2":
         lines.extend(["  version_key: #Актуально только для scd_type: scd2, в остальных случаях блок не создавать", *[f"    - {value}" for value in version_key]])
+    if source:
+        if not source.get("source_server_alias") or not source.get("source_schema_name") or not source.get("source_table_name"):
+            raise ValueError(f"Для JDBC-источника {target_fqn} не определены сервер, схема или таблица")
+        lines.extend(["  distributed_by: '\"RN\"'", "  source:", "    source_type: jdbc",
+                      f"    source_server_alias: {json.dumps(source['source_server_alias'], ensure_ascii=False)}"])
+        source_filter = str(source.get("source_filter") or "").strip()
+        lines.extend(["    source_filter: |-", *[f"      {line}" for line in source_filter.splitlines()]] if source_filter else ['    source_filter: ""'])
+        lines.extend([f"    source_schema_name: {json.dumps(source['source_schema_name'], ensure_ascii=False)}",
+                      f"    source_table_name: {json.dumps(source['source_table_name'], ensure_ascii=False)}"])
     lines.extend(["dq:", '  - check_type: "duplicates"', "    detail_store_flag: true", "    detail_store_limit: null"])
     if dq_filter:
         lines.append(f"    filter: {json.dumps(dq_filter, ensure_ascii=False)}")

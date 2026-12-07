@@ -212,7 +212,6 @@ from .services.stg_source_loader import (
     run_source_loader,
     source_load_entity_names,
     prepare_source_load_yaml_contents,
-    canonical_source_load_sql,
 )
 from .services.prototype_review import (
     CREATE_OBJECT_PATTERNS,
@@ -273,6 +272,7 @@ from .services.gitlab_delivery import (
 )
 from .services.prototype_review_delivery import _prototype_review_publish_dbt_registry
 from .services.prototype_review_ohd import OhdReviewContext, ohd_settings, require_ohd_settings, deliver_ohd_issue, load_ohd_bundle
+from .services.prototype_dbt_entities import DbtEntityLookup
 from .services.prototype_review_connection import check_ohd_database_connection
 from .services.prototype_review_youtrack_ohd import VERIFIED_FIELDS as OHD_YOUTRACK_FIELDS, VERIFIED_PROJECT_ID as OHD_VERIFIED_PROJECT_ID
 from .services.prototype_review_issue_delivery import (
@@ -1720,6 +1720,9 @@ def _prototype_issue_delivery_dependencies() -> PrototypeIssueDeliveryDependenci
         publish_dbt=_prototype_review_publish_dbt_registry,
         add_comment=add_ytrack_issue_comment,
         prepare_source_load=_prototype_prepare_source_load_yamls,
+        entity_on_dbt=DbtEntityLookup(engine),
+        source_server=_prototype_source_server,
+        existing_etl_scripts=_prototype_existing_etl_scripts,
         yaml_repo_path=_prototype_review_yaml_repo_path,
         engine=engine,
         base_dir=BASE_DIR,
@@ -1842,6 +1845,26 @@ def _prototype_source_engine(mode):
         source_engine.dispose()
 
 
+def _prototype_existing_etl_scripts(content):
+    metadata = yaml.safe_load(content) or {}
+    result = {}
+    for key, field in (("recreate_sql", "sql_query_recreate_init"), ("insert_sql", "sql_query_insert_init"), ("truncate_sql", "sql_query_truncate")):
+        path = str(metadata.get(field) or "").strip()
+        result[key] = _prototype_gitlab_file_content(project=GITLAB_PROJECT, token=GITLAB_TOKEN,
+            file_path=path, ref=PROTOTYPE_ETL_BASE_BRANCH) if path else ""
+    return result
+
+
+def _prototype_source_server(load):
+    with _prototype_source_engine(load.get("mode", "khd")) as source_engine:
+        with source_engine.connect() as conn:
+            row = conn.execute(text("SELECT * FROM tech_etl.source_servers_meta WHERE server_id = :server_id"),
+                               {"server_id": int(load["server_id"])}).mappings().first()
+    if not row:
+        raise ValueError("Сервер источника не найден в tech_etl.source_servers_meta")
+    return dict(row)
+
+
 def get_admin_prototype_source_servers(request: Request, mode: str = "khd"):
     _require_authenticated(request)
     try:
@@ -1941,6 +1964,19 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                 # picker usable; generation will create their metadata.
                 pass
 
+        if DBT_GITLAB_TOKEN:
+            from .services.prototype_review_dbt import dbt_model_sql_path, dbt_registry_path
+            registry_text = _prototype_gitlab_file_content(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),
+                token=DBT_GITLAB_TOKEN, file_path=dbt_registry_path(target_schema, selected["table_name"]),
+                ref=DBT_GITLAB_TARGET_BRANCH or "main")
+            registry = yaml.safe_load(registry_text or "") or {}
+            relation = (registry.get("relation") or {}) if isinstance(registry, dict) else {}
+            if relation.get("source"):
+                metadata = {**relation, **metadata, "source": relation["source"]}
+                dbt_sql = _prototype_gitlab_file_content(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),
+                    token=DBT_GITLAB_TOKEN, file_path=dbt_model_sql_path(target_schema, selected["table_name"]),
+                    ref=DBT_GITLAB_TARGET_BRANCH or "main")
+                saved_sql = dbt_sql or saved_sql
         metadata, fields_source = source_loader_metadata(metadata, saved_sql)
         return {
             "found": bool(tables or meta_row),
@@ -2067,144 +2103,11 @@ def create_admin_prototype_source_load_issue(payload, request: Request):
                 issue_summary=payload.issue_summary, linked_issues=payload.linked_issues,
                 parent_issue=payload.parent_issue, release_date=payload.release_date,
             ), request)
-        recreate_sql = canonical_source_load_sql(payload.recreate_sql, payload.target_schema, payload.target_table)
-        if not recreate_sql:
-            raise ValueError("Не найден вызов функции для STG-таблицы; повторите генерацию")
-        entity_names = source_load_entity_names(payload.entity_name)
-        if not entity_names:
-            raise ValueError("Заполните обязательное поле «Сущность / расписание»")
-        primary_entity_name = entity_names[0]
-        yaml_contents = _prototype_prepare_source_load_yamls(source_load=payload.model_dump(), author=user.email)
-        yaml_content = yaml_contents[primary_entity_name]
-        replica_yaml_contents = {name: yaml_contents[name] for name in entity_names[1:]}
-        parent_issue = str(payload.parent_issue or "").strip().upper()
-        direction = str(payload.direction or "").strip()
-        if parent_issue:
-            parent_context = get_ytrack_issue_context(
-                base_url=YOUTRACK_URL, token=YOUTRACK_TOKEN, issue_id=parent_issue,
-                direction_field_name=YOUTRACK_DASHBOARD_DIRECTION_FIELD_NAME,
-                ssl_verify=YOUTRACK_SSL_VERIFY,
-            )
-            direction = str((parent_context or {}).get("direction") or direction).strip()
-        if not direction:
-            raise ValueError("Заполните обязательное поле «Дашборд КХД/Направление»")
-
-        source_server = next(
-            (row for row in list_source_servers(dev_engine) if int(row.get("server_id") or 0) == int(payload.server_id)),
-            {},
-        )
-        source_name = str(source_server.get("server_name") or payload.server_id)
-        source_label = {"oracle_mesdw": "Oracle MES (ЕАСУ ЛП)"}.get(source_name.lower(), source_name)
-        release_date = str(payload.release_date or "").strip()
-        linked_issues = [str(value or "").strip().upper() for value in (payload.linked_issues or []) if str(value or "").strip()]
-        summary = str(payload.issue_summary or "").strip() or (
-            f"Создать таблицу {payload.target_schema}.{payload.target_table}"
-        )
-        description = "\n".join([
-            f'Прошу создать таблицу "{payload.target_table}" в схеме {payload.target_schema} на DEV и PROD',
-            "",
-            f"Таблица нужна для загрузки данных из {source_label}",
-            "",
-            f"**Источник:** {source_label};",
-            "",
-            f"**Название схемы на источнике:** {payload.source_schema};",
-            "",
-            f"**Название таблицы на источнике:** {payload.source_table};",
-            "",
-            f'**Название таблицы в таргете:** {payload.target_schema}."{payload.target_table}";',
-            "",
-            f'**Ключ распределения:** DISTRIBUTED BY ("{payload.distribution_field or "RN"}");',
-            "",
-            "**Условие при загрузке:** грузим без условий;",
-            "",
-            f"**Расписание загрузки:** {payload.entity_name};",
-            "",
-            "**Стенд:** DEV и PROD;",
-            "",
-            "**Доступ к таблице на источнике:** Предоставлен;",
-            *( ["", f"**Связанные задачи:** {', '.join(linked_issues)};"] if linked_issues else [] ),
-        ])
-        issue = create_ytrack_issue(
-            base_url=YOUTRACK_URL, project_id=YOUTRACK_PROJECT_ID, project=YOUTRACK_PROJECT,
-            token=YOUTRACK_TOKEN, queue=YOUTRACK_QUEUE, issue_type=YOUTRACK_ISSUE_TYPE,
-            ssl_verify=YOUTRACK_SSL_VERIFY, summary=summary, description=description,
-            default_estimate_minutes=YOUTRACK_DEFAULT_ESTIMATE_MINUTES,
-            estimate_field_name=YOUTRACK_ESTIMATE_FIELD_NAME,
-            card_type_field_name=YOUTRACK_CARD_TYPE_FIELD_NAME,
-            card_type_value=YOUTRACK_CARD_TYPE_VALUE,
-            assignee_field_name=YOUTRACK_ASSIGNEE_FIELD_NAME,
-            assignee_query=YOUTRACK_ASSIGNEE_QUERY,
-            release_date=release_date or None, release_date_field_name=YOUTRACK_RELEASE_DATE_FIELD_NAME,
-            direction=direction, direction_field_name=YOUTRACK_DASHBOARD_DIRECTION_FIELD_NAME,
-            business_key_changed=False, business_key_changed_field_name=YOUTRACK_BUSINESS_KEY_CHANGED_FIELD_NAME,
-        )
-        issue_id = str(issue.get("issue_id") or "").strip().upper()
-        issue_link = _build_ytrack_link(issue_id)
-        issue_links = link_ytrack_issues(
-            base_url=YOUTRACK_URL, token=YOUTRACK_TOKEN, issue_id=issue_id,
-            linked_issue_ids=linked_issues, ssl_verify=YOUTRACK_SSL_VERIFY,
-        )
-        parent_link = link_ytrack_parent_issue(
-            base_url=YOUTRACK_URL, token=YOUTRACK_TOKEN, issue_id=issue_id,
-            parent_issue_id=parent_issue, ssl_verify=YOUTRACK_SSL_VERIFY,
-        )
-        meta_files: list[dict[str, Any]] = []
-        meta_mr = None
-        meta_error = None
-        if issue_id:
-            try:
-                save_result = save_meta_workspace_branch_gp_bundle(
-                    git_repo_value=ENTITY_META_GIT_REPO,
-                    entity_git_root_value=ENTITY_META_GIT_META_ROOT,
-                    workspace_root_value=META_WORKSPACE_ROOT,
-                    workspace_owner=user.email,
-                    branch_name=f"feature/{issue_id}",
-                    base_branch=PROTOTYPE_ETL_BASE_BRANCH,
-                    entity_name=primary_entity_name,
-                    schema_name=payload.target_schema,
-                    table_name=payload.target_table,
-                    yaml_content=yaml_content,
-                    recreate_sql=recreate_sql,
-                    insert_sql=payload.insert_sql,
-                    truncate_sql=payload.truncate_sql,
-                    replica_yaml_contents=replica_yaml_contents,
-                    task_id=issue_id,
-                    author=user.email,
-                )
-                meta_files = save_result.get("changed_files") or []
-                meta_mr = create_meta_workspace_mr(
-                    engine=engine,
-                    base_dir=BASE_DIR,
-                    entity_dev_root_value=DEV_ENTITY_META_DIR,
-                    click_dev_root_value=DEV_CLICK_META_DIR,
-                    git_repo_value=ENTITY_META_GIT_REPO,
-                    entity_git_root_value=ENTITY_META_GIT_META_ROOT,
-                    click_git_root_value=CLICK_META_GIT_ROOT,
-                    gitlab_token=GITLAB_TOKEN,
-                    gitlab_project=GITLAB_PROJECT,
-                    gitlab_api_url=GITLAB_API_URL,
-                    gitlab_ssl_verify=GITLAB_SSL_VERIFY,
-                    task_id=issue_id,
-                    release_branch=PROTOTYPE_ETL_TARGET_BRANCH,
-                    branch_name=save_result.get("branch_name"),
-                    mr_title=f"{issue_id}: STG source load",
-                    author=user.email,
-                )
-                if meta_mr.get("mr_url"):
-                    add_ytrack_issue_comment(
-                        base_url=YOUTRACK_URL, token=YOUTRACK_TOKEN, issue_id=issue_id,
-                        ssl_verify=YOUTRACK_SSL_VERIFY,
-                        text=f"MR с YAML и SQL загрузки из источника создан.\nСсылка: {meta_mr['mr_url']}",
-                    )
-            except Exception as exc:
-                meta_error = str(exc)
-        if issue_id:
-            _notify_user_about_completion(user, f"🎉 Задача {issue_id} создана: {issue_link}")
-        return {
-            "issue": {**issue, "link": issue_link}, "issue_links": issue_links,
-            "parent_link": parent_link, "meta_files": meta_files,
-            "meta_mr": meta_mr, "meta_error": meta_error,
-        }
+        return create_admin_prototype_review_issue(PrototypeReviewCreateIssuePayload(
+            mode="khd", review_items=[], source_loads=[payload], direction=payload.direction,
+            issue_summary=payload.issue_summary, linked_issues=payload.linked_issues,
+            parent_issue=payload.parent_issue, release_date=payload.release_date,
+        ), request)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

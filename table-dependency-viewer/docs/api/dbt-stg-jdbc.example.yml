@@ -1,0 +1,26 @@
+relation:
+  # наименование схемы
+  schema_name: dict_stg
+  # наименование таблицы
+  table_name: TR2_/RUSAL/LFA1_HIST
+  tags: ["dict_stg", "ENTITY_NAME"]
+  # тип scd (scd1, scd2)
+  scd_type: scd1
+  unique_key: # список полей уникального ключа
+    - "MANDT"
+    - "LIFNR"
+    - "ENDDA"
+  entity:
+    - ENTITY_NAME
+  distributed_by: '"RN"'
+  source:
+    source_type: jdbc
+    source_server_alias: "oracle_perptr2db"
+    source_filter: |-
+      "MANDT" = '700'
+    source_schema_name: "SAPSR3"
+    source_table_name: "/RUSAL/LFA1_HIST"
+dq:
+  - check_type: "duplicates"
+    detail_store_flag: true
+    detail_store_limit: null

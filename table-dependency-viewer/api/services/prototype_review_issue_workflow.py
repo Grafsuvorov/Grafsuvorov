@@ -12,7 +12,7 @@ from .prototype_review_variants import validate_issue_variants
 from .prototype_review_retry import validate_review_sources
 from .prototype_review_dbt import build_registry_yaml
 from .prototype_review import infer_review_targets, infer_removed_table_targets
-from .prototype_source_batch import payload_source_loads, validate_source_loads
+from .prototype_source_batch import payload_source_loads, validate_source_loads, source_dbt_items
 
 
 @dataclass(frozen=True)
@@ -100,6 +100,15 @@ def create_prototype_review_issue(
     if ohd and any(getattr(i, "is_clickhouse_view", False) for i in payload.review_items):
         raise ValueError("В режиме ОХД поддерживается только dbt Greenplum без ClickHouse")
     validate_source_loads(source_loads, mode="ohd" if ohd else "khd", review_items=review_items)
+    if not ohd and callable(getattr(dependencies.delivery, "entity_on_dbt", None)):
+        for entry in [*review_items, *source_loads]:
+            for name in _split_entity_names(entry.get("entity_name")):
+                dependencies.delivery.entity_on_dbt(name)
+    if callable(getattr(dependencies.delivery, "source_server", None)):
+        for load in source_loads:
+            load["_source_server"] = dependencies.delivery.source_server(load)
+        for source_item in source_dbt_items(source_loads):
+            build_registry_yaml(source_item)
     task_contents = {
         "mode": "ohd" if ohd else "khd",
         "task_kind": "combined" if combined else "standard",

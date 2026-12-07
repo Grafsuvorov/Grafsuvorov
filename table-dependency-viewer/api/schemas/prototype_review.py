@@ -114,6 +114,7 @@ class PrototypeReviewSourceLoadPayload(PrototypeReviewModePayload):
     source_table: str
     server_id: int
     fields: str = "ALL"
+    source_filter: str = ""
     distribution_field: str = "RN"
     primary_key: str
     entity_name: str = ""

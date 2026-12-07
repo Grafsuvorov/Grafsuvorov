@@ -23,7 +23,8 @@ export function sourceDetailsForm(form, details, touched = new Set()) {
     primary_key: meta.primary_key || (meta.key_attributes || meta.unique_key || []).map((name) => `"${name}"`).join(' || ') || details.primary_key,
     source_schema: meta.source_schema_name,
     source_table: meta.source_table_name,
-    entity_name: details.entity_name || meta.entity_name,
+    source_filter: meta.source_filter ?? "",
+    entity_name: details.entity_name || meta.entity_name || (Array.isArray(meta.entity) ? meta.entity.join(", ") : meta.entity),
     distribution_field: meta.distribution_field,
     server_id: meta.source_id == null ? undefined : String(meta.source_id),
   };

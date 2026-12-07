@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeSourceBatch } from '../src/utils/prototypeSourceBatch.js';
+import { summarizeSourceBatch, sourceDetailsForm } from '../src/utils/prototypeSourceBatch.js';
 const a = { selected: true, ready: { target_schema: 'stg', target_table: 'First' }, busy: false };
 test('another unfinished table blocks submission while preserving successful result', () => {
   const state = summarizeSourceBatch([a, { selected: true, ready: null }]);
@@ -66,4 +66,13 @@ test('creation explains missing common metadata and permits the complete STG and
   assert.match(taskCreationBlockReason({ ...args, result: null }), /ревью/);
   assert.match(taskCreationBlockReason({ ...args, items: [{ source_stale: true }] }), /SQL/);
   assert.match(taskCreationBlockReason({ ...args, result: { issue: { issue_id: 'DWH-42' } } }), /DWH-42/);
+});
+
+
+test('dbt source filter and entities autofill without replacing a manual filter', () => {
+  const form = { target_table: 'T', source_filter: '' };
+  const details = { metadata: { source_filter: '\"MANDT\" = \'700\'', entity: ['DAILY'] } };
+  assert.equal(sourceDetailsForm(form, details).source_filter, '\"MANDT\" = \'700\'');
+  assert.equal(sourceDetailsForm(form, details).entity_name, 'DAILY');
+  assert.equal(sourceDetailsForm({ ...form, source_filter: 'manual' }, details, new Set(['source_filter'])).source_filter, 'manual');
 });

@@ -12,7 +12,7 @@ from api.services.prototype_review_delivery import publish_dbt_registry
 
 
 def load(table="First", mode="khd"):
-    return dict(mode=mode, target_schema="stg", target_table=table, source_schema="SRC", source_table=table,
+    return dict(_source_server={"server_name": "oracle_test"}, mode=mode, target_schema="stg", target_table=table, source_schema="SRC", source_table=table,
                 primary_key='"ID", "/BIC/KEY"', entity_name="DAILY" if mode == "khd" else "",
                 yaml_content="table_name: " + table if mode == "khd" else "", load_status="ok",
                 recreate_sql=f"SELECT tech_etl.etl_source_to_greenplum_new(v_target_table_name := '{table}');",

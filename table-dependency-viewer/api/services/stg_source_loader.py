@@ -206,7 +206,8 @@ def source_loader_parameters_from_sql(sql: str) -> dict[str, str]:
 
 def source_loader_metadata(metadata: dict, sql: str = "") -> tuple[dict, str]:
     """Use the saved source projection, never physical DEV columns."""
-    result = dict(metadata)
+    nested_source = metadata.get("source")
+    result = {**(nested_source if isinstance(nested_source, dict) else {}), **metadata}
     projection = next((result.get(key) for key in ("fields", "fields_list", "source_fields", "source_fields_list")
                        if result.get(key)), None)
     if isinstance(projection, list):

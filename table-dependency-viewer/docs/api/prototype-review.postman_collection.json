@@ -289,7 +289,7 @@
         "description": "Перед отправкой замените пример на свою таблицу и server_id из запроса 2. Запрос выполняет загрузку в DEV и может пересоздать target. Успешный результат добавляется в source_loads_json. Для нескольких STG меняйте тело и повторяйте запрос, затем создайте одну задачу.",
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"mode\": \"{{mode}}\",\n  \"target_schema\": \"stg\",\n  \"target_table\": \"RAL_ZAL_RESIDUES\",\n  \"source_schema\": \"SAPSR3\",\n  \"source_table\": \"ZAL_RESIDUES\",\n  \"server_id\": 1,\n  \"fields\": \"MANDT,GJAHR,PORT\",\n  \"distribution_field\": \"RN\",\n  \"primary_key\": \"MANDT, GJAHR, PORT\",\n  \"entity_name\": \"{{entity_name}}\"\n}",
+          "raw": "{\n  \"mode\": \"{{mode}}\",\n  \"target_schema\": \"stg\",\n  \"target_table\": \"RAL_ZAL_RESIDUES\",\n  \"source_schema\": \"SAPSR3\",\n  \"source_table\": \"ZAL_RESIDUES\",\n  \"server_id\": 1,\n  \"fields\": \"MANDT,GJAHR,PORT\",\n  \"distribution_field\": \"RN\",\n  \"primary_key\": \"MANDT, GJAHR, PORT\",\n  \"entity_name\": \"{{entity_name}}\",\n  \"source_filter\": \"\"\n}",
           "options": {
             "raw": {
               "language": "json"

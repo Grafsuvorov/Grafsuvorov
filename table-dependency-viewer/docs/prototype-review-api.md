@@ -175,13 +175,14 @@ POST /api/admin/prototype-review/source-load/run
   "source_table": "ZAL_RESIDUES",
   "server_id": 1,
   "fields": "MANDT,GJAHR,PORT",
+  "source_filter": "\"MANDT\" = '700'",
   "distribution_field": "RN",
   "primary_key": "MANDT, GJAHR, PORT",
   "entity_name": "TRANSPORTATION"
 }
 ```
 
-Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В ОХД `entity_name` можно оставить пустым.
+Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В ОХД `entity_name` можно оставить пустым либо передать для `relation.entity` и тегов. Необязательный `source_filter` сохраняется в dbt YAML источника; первичная генерация в DEV использует прежний вызов функции.
 
 В ответе проверьте `status="ok"`; сохраните `recreate_sql`, `insert_sql`, `truncate_sql`, `yaml_content`, `yaml_contents`, `fields`. `notices` — диагностический вывод; его не добавляют к SQL. Ответ с `status="error"` не подходит для создания задачи, даже при HTTP 200.
 

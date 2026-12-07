@@ -31,7 +31,8 @@ def validate_source_loads(loads, *, mode, review_items):
     occupied = {str(item.get("target_fqn") or "").lower() for item in review_items}
     seen = set()
     for load in loads:
-        schema = str(load.get("target_schema") or "").strip().lower()
+        source_schema_spelling = str(load.get("target_schema") or "").strip().strip('"')
+        schema = source_schema_spelling.lower()
         table = str(load.get("target_table") or "").strip().strip('"')
         target = f"{schema}.{table}"
         if schema not in {"stg", "dict_stg"} or not table:
@@ -50,13 +51,19 @@ def validate_source_loads(loads, *, mode, review_items):
         source_keys(load)
         if mode == "khd" and (not str(load.get("entity_name") or "").strip() or not str(load.get("yaml_content") or "").strip()):
             raise ValueError(f"STG {target}: отсутствует сущность или YAML")
-        load.update(target_schema=schema, target_table=table)
+        load.update(target_schema=source_schema_spelling, target_table=table)
 
 
 def source_dbt_items(loads):
     return [{"item_id": f"source:{load['target_schema']}.{load['target_table']}",
              "target_fqn": f"{load['target_schema']}.{load['target_table']}", "object_type": "TABLE",
              "key_attributes": source_keys(load), "scd_type": "scd1",
-             "entity_name": load.get("entity_name", "") if load.get("mode", "khd") == "khd" else "",
-             "entity_names": source_load_entity_names(load.get("entity_name")) if load.get("mode", "khd") == "khd" else [],
+             "entity_name": load.get("entity_name", ""),
+             "entity_names": source_load_entity_names(load.get("entity_name")),
+             "review_mode": load.get("mode", "khd"),
+             "source": {"source_type": "jdbc",
+                        "source_server_alias": str((load.get("_source_server") or {}).get("source_server_alias") or (load.get("_source_server") or {}).get("server_name") or (load.get("_source_server") or {}).get("name") or ""),
+                        "source_schema_name": load.get("source_schema", ""),
+                        "source_table_name": load.get("source_table", ""),
+                        "source_filter": load.get("source_filter", "")},
              "source_load_sql": canonical_source_load_sql(load["recreate_sql"], load["target_schema"], load["target_table"])} for load in loads]

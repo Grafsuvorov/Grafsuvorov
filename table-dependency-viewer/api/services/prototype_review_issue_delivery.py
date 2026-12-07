@@ -9,6 +9,7 @@ from typing import Any, Callable
 from .prototype_review import infer_removed_table_targets
 from .stg_source_loader import source_load_entity_names, canonical_source_load_sql
 from .prototype_source_batch import source_load_items, source_dbt_items
+from .prototype_dbt_entities import entity_yaml, placeholder_scripts, source_delivery_groups
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,9 @@ class PrototypeIssueDeliveryDependencies:
     youtrack_token: str
     youtrack_ssl_verify: bool
     prepare_source_load: Callable[..., dict[str, str]] | None = None
+    entity_on_dbt: Callable[[str], bool] | None = None
+    source_server: Callable[..., dict] | None = None
+    existing_etl_scripts: Callable[[str], dict] | None = None
 
 
 def deliver_prototype_issue(
@@ -116,6 +120,37 @@ def deliver_prototype_issue(
                 continue
             schema_name, table_name = target_fqn.split(".", 1)
             try:
+                physical_schema, physical_table = str(item.get("target_fqn") or target_fqn).strip().split(".", 1)
+                entity_yamls = {entity_name: yaml_content, **(item.get("replica_yaml_contents") or {})}
+                moved = {name: bool(dependencies.entity_on_dbt(name)) if callable(dependencies.entity_on_dbt) else False for name in entity_yamls}
+                if any(moved.values()):
+                    for name, content in entity_yamls.items():
+                        directory = dependencies.yaml_repo_path(name, schema_name, table_name).rsplit("/", 1)[0]
+                        scripts = placeholder_scripts(physical_schema, physical_table) if moved[name] else dependencies.collect_target_sql(target_fqn, [f for f in bundle.get("files") or [] if f.get("path") in set(item.get("paths") or [item.get("path")])])
+                        if not moved[name]:
+                            existing = dependencies.existing_etl_scripts(content) if callable(dependencies.existing_etl_scripts) else {}
+                            scripts = {key: scripts.get(key) or existing.get(key) or "" for key in ("recreate_sql", "insert_sql", "truncate_sql")}
+                            if not scripts["truncate_sql"]:
+                                quoted_schema = physical_schema.replace('"', '""')
+                                quoted_table = physical_table.replace('"', '""')
+                                scripts["truncate_sql"] = f'TRUNCATE TABLE "{quoted_schema}"."{quoted_table}";'
+                        content = entity_yaml(content, name, physical_schema, physical_table, directory)
+                        changed = []
+                        for file_path, file_content in [(dependencies.yaml_repo_path(name, schema_name, table_name), content),
+                            *[(directory + "/" + filename, scripts.get(kind)) for kind, filename in (
+                                ("recreate_sql", "sql_query_recreate_init.sql"), ("insert_sql", "sql_query_insert_init.sql"), ("truncate_sql", "sql_query_truncate.sql"))]]:
+                            if not file_content:
+                                continue
+                            saved = dependencies.save_file(git_repo_value=dependencies.entity_git_repo,
+                                workspace_root_value=dependencies.workspace_root, workspace_owner=author,
+                                branch_name=branch_name, base_branch=dependencies.base_branch,
+                                file_path=file_path, content=str(file_content).rstrip() + "\n", task_id=issue_id,
+                                author=author, expected_revision=None)
+                            changed.extend(saved.get("changed_files") or [])
+                        meta_files.append({"target_fqn": target_fqn, "entity_name": name,
+                            "file_path": directory, "branch_name": branch_name, "changed_files": changed})
+                    meta_branch = branch_name
+                    continue
                 # Ordinary reviews publish metadata only. Explicit alternative
                 # algorithms also deliver their own scoped SQL below.
                 save_result = dependencies.save_file(
@@ -206,24 +241,29 @@ def deliver_prototype_issue(
                     if dependencies.prepare_source_load is None:
                         raise ValueError("Не настроено определение идентификаторов сущностей загрузки")
                     yaml_contents = dependencies.prepare_source_load(source_load=source_load, author=author)
-                    source_result = dependencies.save_gp_bundle(
-                        git_repo_value=dependencies.entity_git_repo,
-                        entity_git_root_value=dependencies.entity_git_root,
-                        workspace_root_value=dependencies.workspace_root,
-                        workspace_owner=author,
-                        branch_name=branch_name,
-                        base_branch=dependencies.base_branch,
-                        entity_name=entity_name,
-                        schema_name=schema_name,
-                        table_name=table_name,
-                        yaml_content=yaml_contents[entity_name],
-                        recreate_sql=canonical_source_load_sql(source_load.get("recreate_sql"), schema_name, table_name),
-                        insert_sql=str(source_load.get("insert_sql") or ""),
-                        truncate_sql=str(source_load.get("truncate_sql") or ""),
-                        replica_yaml_contents={name: yaml_contents[name] for name in entity_names[1:]},
-                        task_id=issue_id,
-                        author=author,
-                    )
+                    all_changed = []
+                    for group_name, group_yaml, scripts, replicas in source_delivery_groups(
+                        source_load, yaml_contents, dependencies.yaml_repo_path, dependencies.entity_on_dbt):
+                        source_result = dependencies.save_gp_bundle(
+                            git_repo_value=dependencies.entity_git_repo,
+                            entity_git_root_value=dependencies.entity_git_root,
+                            workspace_root_value=dependencies.workspace_root,
+                            workspace_owner=author,
+                            branch_name=branch_name,
+                            base_branch=dependencies.base_branch,
+                            entity_name=group_name,
+                            schema_name=schema_name,
+                            table_name=table_name,
+                            yaml_content=group_yaml,
+                            recreate_sql=scripts["recreate_sql"],
+                            insert_sql=scripts["insert_sql"],
+                            truncate_sql=scripts["truncate_sql"],
+                            replica_yaml_contents=replicas,
+                            task_id=issue_id,
+                            author=author,
+                        )
+                        all_changed.extend(source_result.get("changed_files") or [])
+                    source_result["changed_files"] = all_changed
                     meta_files.append({
                         "target_fqn": f"{schema_name}.{table_name}",
                         "entity_name": entity_name,

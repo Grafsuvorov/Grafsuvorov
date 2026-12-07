@@ -107,7 +107,7 @@ class SourceProjectionTests(unittest.TestCase):
             namespace = {'__package__': 'api', 'Request': object,
                 '_require_authenticated': lambda _: SimpleNamespace(email='user@example.com'),
                 'list_target_tables': lambda *_: [{'table_name': 'Existing', 'fields': 'ID,DEV_ONLY', 'primary_key': 'DEV_ONLY'}],
-                'engine': engine, 'dev_engine': object(), 'text': lambda sql: sql,
+                'engine': engine, 'dev_engine': object(), 'text': lambda sql: sql, 'DBT_GITLAB_TOKEN': '',
                 'TABLE_TABLES_META': 'tables_meta', 'TABLE_ENTITIES_META': 'entities_meta',
                 'read_meta_workspace_branch_gp_bundle': lambda **_: {'yaml_content': json.dumps({'fields_list': ['ID','SOURCE'], 'key_attributes': ['ID']}), 'recreate_sql': "SELECT loader(v_fields_list := 'WRONG');"},
                 'yaml': SimpleNamespace(safe_load=json.loads),
@@ -123,3 +123,12 @@ class SourceProjectionTests(unittest.TestCase):
             restored = namespace[node.name](schema, 'existing', None)
             self.assertTrue(restored['found'])
             self.assertEqual(restored['fields'], 'ID,SOURCE')
+            namespace.update(DBT_GITLAB_TOKEN='dbt-test', DBT_GITLAB_PROJECT='dwh/dbt', DBT_GITLAB_TARGET_BRANCH='main', _parse_gitlab_project=lambda p: p)
+            namespace['read_meta_workspace_branch_gp_bundle'] = lambda **_: {'yaml_content': json.dumps({'key_attributes': ['ID']}), 'recreate_sql': 'SELECT 1; --см. dbt-модель stg.existing'}
+            namespace['_prototype_gitlab_file_content'] = lambda **kw: (json.dumps({'relation': {'source': {'source_filter': 'ID > 0', 'source_schema_name': 'SAPSR3', 'source_table_name': 'SOURCE'}}})
+                if kw['file_path'].endswith('.yml') else "select tech_etl.etl_source_to_greenplum_new(v_fields_list := 'ID,DBT_SOURCE', v_server_id := '2');")
+            from_dbt = namespace[node.name](schema, 'existing', None)
+            self.assertEqual(from_dbt['fields'], 'ID,DBT_SOURCE')
+            self.assertEqual(from_dbt['metadata']['source_filter'], 'ID > 0')
+            self.assertEqual(from_dbt['metadata']['source_table_name'], 'SOURCE')
+            self.assertEqual(from_dbt['metadata']['source_id'], '2')

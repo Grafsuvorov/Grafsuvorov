@@ -55,7 +55,7 @@ def get_model_name(schema_name: str, table_name: str) -> str:
 
 def placeholder_scripts(schema, table):
     model = get_model_name(schema, table)
-    sql = f'SELECT 1; --см. dbt-модель {model}\n'
+    sql = f'SELECT dbt; --см. dbt-модель {model}\n'
     return {key: sql for key in ('recreate_sql', 'insert_sql', 'truncate_sql')}
 
 

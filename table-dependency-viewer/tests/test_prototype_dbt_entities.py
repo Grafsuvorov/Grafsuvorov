@@ -22,7 +22,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
             with self.subTest(schema=schema, table=table):
                 scripts = placeholder_scripts(schema, table)
                 self.assertEqual(len(scripts), 3)
-                self.assertTrue(all(sql == f'SELECT 1; --см. dbt-модель {model}\n'
+                self.assertTrue(all(sql == f'SELECT dbt; --см. dbt-модель {model}\n'
                                     for sql in scripts.values()))
 
     def test_flag_lookup_supports_names_or_ids_and_is_cached_per_request(self):
@@ -49,7 +49,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         yamls = {name: f'entity_name: {name}\ntable_id: {i}\ntable_schema: dict_stg\ntable_name: TR2_/RUSAL/LFA1_HIST\n' for i, name in enumerate(('MOVED', 'LEGACY'), 10)}
         groups = source_delivery_groups(load, yamls, lambda e,s,t: f'meta/{e}/{s}/target/meta_data_file.yaml', lambda n: n == 'MOVED')
         self.assertEqual(len(groups), 2)
-        self.assertTrue(all(v.startswith('SELECT 1; --см. dbt-модель ') for v in groups[0][2].values()))
+        self.assertTrue(all(v.startswith('SELECT dbt; --см. dbt-модель ') for v in groups[0][2].values()))
         self.assertEqual(groups[1][2]['recreate_sql'], 'select actual_loader();')
         self.assertIn('meta/MOVED/dict_stg/target/sql_query_insert_init.sql', groups[0][1])
         self.assertIn('meta/LEGACY/dict_stg/target/sql_query_insert_init.sql', groups[1][1])
@@ -74,7 +74,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertEqual(len(saved), 4)
         self.assertIn('table_name: "SAP_Mixed"', saved[0]['content'])
         self.assertIn('entity_name: "MOVED"', saved[0]['content'])
-        self.assertTrue(all(row['content'].startswith('SELECT 1; --см. dbt-модель stg_s_sap_mixed') for row in saved[1:]))
+        self.assertTrue(all(row['content'].startswith('SELECT dbt; --см. dbt-модель stg_s_sap_mixed') for row in saved[1:]))
         self.assertEqual({row['file_path'].split('/')[-1] for row in saved[1:]},
                          {'sql_query_recreate_init.sql', 'sql_query_insert_init.sql', 'sql_query_truncate.sql'})
 
@@ -97,7 +97,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertIsNone(result['meta_error'])
         self.assertEqual(len(saved), 2)
         for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
-            self.assertTrue(saved[0][kind].startswith('SELECT 1; --см. dbt-модель '))
+            self.assertTrue(saved[0][kind].startswith('SELECT dbt; --см. dbt-модель '))
             self.assertEqual(saved[1][kind], load[kind])
         self.assertEqual(published[0]['review_items'][0]['source_load_sql'], load['recreate_sql'])
         self.assertIn('source_type: jdbc', build_registry_yaml(published[0]['review_items'][0]))
@@ -162,7 +162,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
                     self.assertNotEqual(values['entity_name'], 'EXISTING')
                     for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
                         self.assertEqual(values[kind], load[kind] if values['entity_name'] == 'LEGACY'
-                            else 'SELECT 1; --см. dbt-модель dict_stg_s_mixed\n')
+                            else 'SELECT dbt; --см. dbt-модель dict_stg_s_mixed\n')
                 published_item = publish.call_args.kwargs['review_items'][0]
                 self.assertEqual(published_item['entity_names'], entities)
                 self.assertEqual(published_item['source_load_sql'], load['recreate_sql'])
@@ -182,7 +182,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertIsNone(result['meta_error'])
         self.assertEqual(save.call_count, 4)
         self.assertTrue(all(call.kwargs['file_path'].startswith('meta/NEW/') for call in save.call_args_list))
-        self.assertTrue(all(call.kwargs['content'] == 'SELECT 1; --см. dbt-модель dm_s_table\n'
+        self.assertTrue(all(call.kwargs['content'] == 'SELECT dbt; --см. dbt-модель dm_s_table\n'
                             for call in save.call_args_list[1:]))
         self.assertEqual(publish.call_args.kwargs['review_items'], [item])
 

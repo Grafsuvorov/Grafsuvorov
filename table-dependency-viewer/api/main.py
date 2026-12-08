@@ -1230,7 +1230,15 @@ def _prototype_review_apply_yaml_dependencies(yaml_content: str, dependencies: l
         payload = {}
     if not isinstance(payload, dict):
         payload = {}
-    payload["depends_on"] = _prototype_review_group_dependencies(dependencies)
+    # Source-loader calls hide their external READ table from SQL extraction.
+    # Keep these declared edges while refreshing ordinary SQL dependencies.
+    existing_dependencies = payload.get("depends_on") or {}
+    external_dependencies = []
+    if isinstance(existing_dependencies, dict):
+        for schema_name, tables in existing_dependencies.items():
+            if str(schema_name).strip().lower() in {"raw_ext", "dict_raw_ext"} and isinstance(tables, list):
+                external_dependencies.extend(f"{schema_name}.{table}" for table in tables if table)
+    payload["depends_on"] = _prototype_review_group_dependencies([*external_dependencies, *dependencies])
     return _dump_yaml(payload)
 
 

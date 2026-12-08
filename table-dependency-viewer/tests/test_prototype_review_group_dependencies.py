@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 from typing import Any
 import sys
@@ -45,6 +46,31 @@ class PrototypeReviewGroupDependenciesTests(unittest.TestCase):
         result = group_dependencies(["ZTSD.SourceTable", "ztsd.sourcetable"])
 
         self.assertEqual(result, {"ZTSD": ["SourceTable"]})
+
+    def apply_dependencies(self, payload, dependencies):
+        tree = ast.parse(Path('api/main.py').read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                    and n.name == '_prototype_review_apply_yaml_dependencies')
+        context = {'yaml': types.SimpleNamespace(safe_load=json.loads), '_dump_yaml': json.dumps,
+                   '_prototype_review_group_dependencies': _load_group_dependencies()}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), 'api/main.py', 'exec'), context)
+        return json.loads(context['_prototype_review_apply_yaml_dependencies'](json.dumps(payload), dependencies))
+
+    def test_function_call_without_visible_sources_keeps_external_dependency(self):
+        for schema in ('raw_ext', 'dict_raw_ext'):
+            with self.subTest(schema=schema):
+                payload = {'table_id': 123, 'depends_on': {schema: ['TR2_/RUSAL/HFM_CODE_READ']}}
+                self.assertEqual(self.apply_dependencies(payload, []), payload)
+
+    def test_preserves_external_edges_and_refreshes_ordinary_sql_sources(self):
+        payload = {'depends_on': {'DICT_RAW_EXT': ['Target_READ'], 'ods': ['old_source']}}
+        result = self.apply_dependencies(payload, ['dict_raw_ext.target_read', 'ods.New_Source'])
+        self.assertEqual(result['depends_on'], {'DICT_RAW_EXT': ['Target_READ'], 'ods': ['New_Source']})
+
+    def test_new_objects_only_receive_discovered_sources(self):
+        self.assertEqual(self.apply_dependencies({'table_id': 1}, ['dds.Source'])['depends_on'],
+                         {'dds': ['Source']})
+        self.assertEqual(self.apply_dependencies({'depends_on': {'ods': ['old']}}, [])['depends_on'], {})
 
 
 if __name__ == "__main__":

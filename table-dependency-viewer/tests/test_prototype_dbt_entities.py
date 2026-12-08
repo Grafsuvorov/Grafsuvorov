@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import test_prototype_review as fixtures
-from api.services.prototype_dbt_entities import DbtEntityLookup, source_delivery_groups
+from api.services.prototype_dbt_entities import DbtEntityLookup, source_delivery_groups, placeholder_scripts
 from api.services.prototype_review_issue_delivery import PrototypeIssueDeliveryDependencies, deliver_prototype_issue
 from api.services.prototype_review_issue_workflow import create_prototype_review_issue
 from api.services.prototype_source_batch import source_dbt_items, validate_source_loads
@@ -13,6 +13,18 @@ from api.services.stg_source_loader import source_loader_metadata
 
 
 class DbtEntityMigrationTests(unittest.TestCase):
+    def test_placeholder_names_reference_actual_dbt_models(self):
+        for schema, table, model in (
+            ('dict_stg', 'TR2_/RUSAL/HFM_CODE', 'dict_stg_s_tr2_rusalhfm_code'),
+            ('stg', r'TR2_\RUSAL/HFM_CODE', 'stg_s_tr2_rusalhfm_code'),
+            ('dm', 'Mixed_Table', 'dm_s_mixed_table'),
+        ):
+            with self.subTest(schema=schema, table=table):
+                scripts = placeholder_scripts(schema, table)
+                self.assertEqual(len(scripts), 3)
+                self.assertTrue(all(sql == f'SELECT 1; --см. dbt-модель {model}\n'
+                                    for sql in scripts.values()))
+
     def test_flag_lookup_supports_names_or_ids_and_is_cached_per_request(self):
         rows = [{'entity_name': 'MOVED', 'on_dbt': True}, {'entity_id': 2, 'on_dbt': 'f'}]
         queries = []
@@ -62,7 +74,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertEqual(len(saved), 4)
         self.assertIn('table_name: "SAP_Mixed"', saved[0]['content'])
         self.assertIn('entity_name: "MOVED"', saved[0]['content'])
-        self.assertTrue(all(row['content'].startswith('SELECT 1; --см. dbt-модель stg.sap_mixed') for row in saved[1:]))
+        self.assertTrue(all(row['content'].startswith('SELECT 1; --см. dbt-модель stg_s_sap_mixed') for row in saved[1:]))
         self.assertEqual({row['file_path'].split('/')[-1] for row in saved[1:]},
                          {'sql_query_recreate_init.sql', 'sql_query_insert_init.sql', 'sql_query_truncate.sql'})
 
@@ -150,7 +162,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
                     self.assertNotEqual(values['entity_name'], 'EXISTING')
                     for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
                         self.assertEqual(values[kind], load[kind] if values['entity_name'] == 'LEGACY'
-                            else 'SELECT 1; --см. dbt-модель dict_stg.mixed\n')
+                            else 'SELECT 1; --см. dbt-модель dict_stg_s_mixed\n')
                 published_item = publish.call_args.kwargs['review_items'][0]
                 self.assertEqual(published_item['entity_names'], entities)
                 self.assertEqual(published_item['source_load_sql'], load['recreate_sql'])
@@ -170,7 +182,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertIsNone(result['meta_error'])
         self.assertEqual(save.call_count, 4)
         self.assertTrue(all(call.kwargs['file_path'].startswith('meta/NEW/') for call in save.call_args_list))
-        self.assertTrue(all(call.kwargs['content'] == 'SELECT 1; --см. dbt-модель dm.table\n'
+        self.assertTrue(all(call.kwargs['content'] == 'SELECT 1; --см. dbt-модель dm_s_table\n'
                             for call in save.call_args_list[1:]))
         self.assertEqual(publish.call_args.kwargs['review_items'], [item])
 

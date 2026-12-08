@@ -1,7 +1,6 @@
 """Server-side entity migration flags and ETL placeholders for dbt objects."""
 import re
 from sqlalchemy import text
-from .prototype_review_dbt import dbt_model_sql_path
 
 
 class DbtEntityLookup:
@@ -49,8 +48,13 @@ def entity_yaml(content, entity, schema, table, directory):
     return content
 
 
+def get_model_name(schema_name: str, table_name: str) -> str:
+    table_name = table_name.replace('\\', '').replace('/', '').lower()
+    return f"{schema_name}_s_{table_name}"
+
+
 def placeholder_scripts(schema, table):
-    model = dbt_model_sql_path(schema, table).rsplit('/', 1)[-1].removesuffix('.sql')
+    model = get_model_name(schema, table)
     sql = f'SELECT 1; --см. dbt-модель {model}\n'
     return {key: sql for key in ('recreate_sql', 'insert_sql', 'truncate_sql')}
 

@@ -234,7 +234,7 @@ class JdbcSourceRegistryTests(unittest.TestCase):
             self.assertIn('source_table_name: /RUSAL/LFA1_HIST', content)
             self.assertIn('source_filter: |-\n      "MANDT" = \'700\'\n      and "LIFNR" is not null', content)
             self.assertIn('    - "MANDT"\n    - "LIFNR"\n    - "ENDDA"', content)
-            expected_tags = '[dict_stg, oracle_perptr2db]' if mode == 'ohd' else '["dict_stg", "ENTITY_NAME"]'
+            expected_tags = "['dict_stg', 'oracle_perptr2db']" if mode == 'ohd' else '["dict_stg", "ENTITY_NAME"]'
             self.assertIn('tags: ' + expected_tags, content)
             if mode == 'ohd':
                 self.assertNotIn('  entity:', content)

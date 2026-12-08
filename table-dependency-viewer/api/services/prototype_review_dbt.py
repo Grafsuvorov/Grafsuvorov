@@ -218,7 +218,7 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
     source = item.get("source") if schema_name.lower() in {"stg", "dict_stg"} else None
     if source:
         tags = list(dict.fromkeys([schema_name, source["source_server_alias"]] if ohd else [schema_name, *entities]))
-        tag_list = "[" + ", ".join(_source_yaml_identifier(tag) for tag in tags) + "]" if ohd else json.dumps(tags, ensure_ascii=False)
+        tag_list = "[" + ", ".join("'" + str(tag).replace("'", "''") + "'" for tag in tags) + "]" if ohd else json.dumps(tags, ensure_ascii=False)
         lines.insert(5, f"  tags: {tag_list}")
         # JDBC STG registries always use SCD1 and the technical RN column.
         lines = ["  scd_type: scd1" if line.startswith("  scd_type:") else line for line in lines]

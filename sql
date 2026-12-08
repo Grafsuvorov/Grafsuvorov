@@ -1,1 +1,196 @@
-function tech_etl.generate_greenplum_target_statement_ddl_greenplum(v_source_schema_name := unknown, v_source_table_name := unknown, v_fields_list := unknown, v_target_schema_name := unknown, v_target_table_name := unknown, v_source_server_name := unknown, v_cols_table := unknown, v_distribution_field := unknown) does not exist LINE 1: select tech_etl.generate_greenplum_target_statement_ddl_gree... ^ HINT: No function matches the given name and argument types. You might need to add explicit type casts. QUERY: select tech_etl.generate_greenplum_target_statement_ddl_greenplum (v_source_schema_name := 'SAPSR3', v_source_table_name := 'TTZR', v_fields_list := 'CLIENT,ZONERULE,UTCDIFF,UTCSIGN,FLAGACTIVE,RN', v_target_schema_name := 'DICT_STG', v_target_table_name := 'RAL_TTZR', v_source_server_name := 'greenplum_khd', v_cols_table := 'information_schema.columns', v_distribution_field := 'RN' ) CONTEXT: PL/pgSQL function tech_etl.generate_greenplum_target_statement_ddl(text,text,text,text,text,text,text) line 55 at EXECUTE statement SQL statement "select tech_etl.generate_greenplum_target_statement_ddl( v_source_schema_name := v_source_schema_name, v_source_table_name := v_source_table_name, v_fields_list := v_fields_list, v_target_schema_name := v_target_schema_name, v_target_table_name := v_target_table_name, v_source_server_name := v_source_server_name, v_distribution_field := v_distribution_field )" PL/pgSQL function tech_etl.etl_source_to_greenplum_new(text,text,text,text,text,integer,text,text,text) line 87 at SQL statement
+ 0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)
+table-dependency-viewer-api-1  | Traceback (most recent call last):
+table-dependency-viewer-api-1  |   File "/usr/local/bin/uvicorn", line 8, in <mo               dule>
+table-dependency-viewer-api-1  |     sys.exit(main())
+table-dependency-viewer-api-1  |              ^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1653, in __call__
+table-dependency-viewer-api-1  |     return self.main(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1560, in main
+table-dependency-viewer-api-1  |     rv = self.invoke(ctx)
+table-dependency-viewer-api-1  |          ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1414, in invoke
+table-dependency-viewer-api-1  |     return ctx.invoke(self.callback, **ctx.para               ms)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 911, in invoke
+table-dependency-viewer-api-1  |     return callback(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 468, in main
+table-dependency-viewer-api-1  |     run(
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 643, in run
+table-dependency-viewer-api-1  |     config.load_app()
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/config.py", line 435, in load_app
+table-dependency-viewer-api-1  |     return import_from_string(self.app)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/importer.py", line 19, in import_from_string
+table-dependency-viewer-api-1  |     module = importlib.import_module(module_str               )
+table-dependency-viewer-api-1  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/importlib/__i               nit__.py", line 126, in import_module
+table-dependency-viewer-api-1  |     return _bootstrap._gcd_import(name[level:],                package, level)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 12               04, in _gcd_import
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               76, in _find_and_load
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               47, in _find_and_load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 69               0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)
+table-dependency-viewer-api-1  | Traceback (most recent call last):
+table-dependency-viewer-api-1  |   File "/usr/local/bin/uvicorn", line 8, in <mo               dule>
+table-dependency-viewer-api-1  |     sys.exit(main())
+table-dependency-viewer-api-1  |              ^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1653, in __call__
+table-dependency-viewer-api-1  |     return self.main(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1560, in main
+table-dependency-viewer-api-1  |     rv = self.invoke(ctx)
+table-dependency-viewer-api-1  |          ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1414, in invoke
+table-dependency-viewer-api-1  |     return ctx.invoke(self.callback, **ctx.para               ms)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 911, in invoke
+table-dependency-viewer-api-1  |     return callback(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 468, in main
+table-dependency-viewer-api-1  |     run(
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 643, in run
+table-dependency-viewer-api-1  |     config.load_app()
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/config.py", line 435, in load_app
+table-dependency-viewer-api-1  |     return import_from_string(self.app)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/importer.py", line 19, in import_from_string
+table-dependency-viewer-api-1  |     module = importlib.import_module(module_str               )
+table-dependency-viewer-api-1  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/importlib/__i               nit__.py", line 126, in import_module
+table-dependency-viewer-api-1  |     return _bootstrap._gcd_import(name[level:],                package, level)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 12               04, in _gcd_import
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               76, in _find_and_load
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               47, in _find_and_load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 69               0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)
+table-dependency-viewer-api-1  | Traceback (most recent call last):
+table-dependency-viewer-api-1  |   File "/usr/local/bin/uvicorn", line 8, in <mo               dule>
+table-dependency-viewer-api-1  |     sys.exit(main())
+table-dependency-viewer-api-1  |              ^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1653, in __call__
+table-dependency-viewer-api-1  |     return self.main(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1560, in main
+table-dependency-viewer-api-1  |     rv = self.invoke(ctx)
+table-dependency-viewer-api-1  |          ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1414, in invoke
+table-dependency-viewer-api-1  |     return ctx.invoke(self.callback, **ctx.para               ms)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 911, in invoke
+table-dependency-viewer-api-1  |     return callback(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 468, in main
+table-dependency-viewer-api-1  |     run(
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 643, in run
+table-dependency-viewer-api-1  |     config.load_app()
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/config.py", line 435, in load_app
+table-dependency-viewer-api-1  |     return import_from_string(self.app)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/importer.py", line 19, in import_from_string
+table-dependency-viewer-api-1  |     module = importlib.import_module(module_str               )
+table-dependency-viewer-api-1  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/importlib/__i               nit__.py", line 126, in import_module
+table-dependency-viewer-api-1  |     return _bootstrap._gcd_import(name[level:],                package, level)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 12               04, in _gcd_import
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               76, in _find_and_load
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               47, in _find_and_load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 69               0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)
+table-dependency-viewer-api-1  | Traceback (most recent call last):
+table-dependency-viewer-api-1  |   File "/usr/local/bin/uvicorn", line 8, in <mo               dule>
+table-dependency-viewer-api-1  |     sys.exit(main())
+table-dependency-viewer-api-1  |              ^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1653, in __call__
+table-dependency-viewer-api-1  |     return self.main(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1560, in main
+table-dependency-viewer-api-1  |     rv = self.invoke(ctx)
+table-dependency-viewer-api-1  |          ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1414, in invoke
+table-dependency-viewer-api-1  |     return ctx.invoke(self.callback, **ctx.para               ms)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 911, in invoke
+table-dependency-viewer-api-1  |     return callback(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 468, in main
+table-dependency-viewer-api-1  |     run(
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 643, in run
+table-dependency-viewer-api-1  |     config.load_app()
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/config.py", line 435, in load_app
+table-dependency-viewer-api-1  |     return import_from_string(self.app)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/importer.py", line 19, in import_from_string
+table-dependency-viewer-api-1  |     module = importlib.import_module(module_str               )
+table-dependency-viewer-api-1  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/importlib/__i               nit__.py", line 126, in import_module
+table-dependency-viewer-api-1  |     return _bootstrap._gcd_import(name[level:],                package, level)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 12               04, in _gcd_import
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               76, in _find_and_load
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               47, in _find_and_load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 69               0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)
+table-dependency-viewer-api-1  | Traceback (most recent call last):
+table-dependency-viewer-api-1  |   File "/usr/local/bin/uvicorn", line 8, in <mo               dule>
+table-dependency-viewer-api-1  |     sys.exit(main())
+table-dependency-viewer-api-1  |              ^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1653, in __call__
+table-dependency-viewer-api-1  |     return self.main(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1560, in main
+table-dependency-viewer-api-1  |     rv = self.invoke(ctx)
+table-dependency-viewer-api-1  |          ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 1414, in invoke
+table-dependency-viewer-api-1  |     return ctx.invoke(self.callback, **ctx.para               ms)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /click/core.py", line 911, in invoke
+table-dependency-viewer-api-1  |     return callback(*args, **kwargs)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 468, in main
+table-dependency-viewer-api-1  |     run(
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/main.py", line 643, in run
+table-dependency-viewer-api-1  |     config.load_app()
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/config.py", line 435, in load_app
+table-dependency-viewer-api-1  |     return import_from_string(self.app)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/site-packages               /uvicorn/importer.py", line 19, in import_from_string
+table-dependency-viewer-api-1  |     module = importlib.import_module(module_str               )
+table-dependency-viewer-api-1  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^
+table-dependency-viewer-api-1  |   File "/usr/local/lib/python3.11/importlib/__i               nit__.py", line 126, in import_module
+table-dependency-viewer-api-1  |     return _bootstrap._gcd_import(name[level:],                package, level)
+table-dependency-viewer-api-1  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^               ^^^^^^^^^^^^^^^^
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 12               04, in _gcd_import
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               76, in _find_and_load
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 11               47, in _find_and_load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 69               0, in _load_unlocked
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap_external>"               , line 940, in exec_module
+table-dependency-viewer-api-1  |   File "<frozen importlib._bootstrap>", line 24               1, in _call_with_frames_removed
+table-dependency-viewer-api-1  |   File "/app/api/main.py", line 154, in <module               >
+table-dependency-viewer-api-1  |     from .services.dev_meta import (
+table-dependency-viewer-api-1  | ImportError: cannot import name 'preserve_click               _schedule' from 'api.services.dev_meta' (/app/api/services/dev_meta.py)

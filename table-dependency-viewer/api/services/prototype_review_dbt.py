@@ -172,6 +172,17 @@ def update_duplicates_model(content: str, key_attributes: list[Any]) -> str:
     )
 
 
+def _source_yaml_identifier(value: Any) -> str:
+    value = str(value)
+    # Keep ordinary source identifiers readable, without changing YAML types
+    # or letting punctuation/newlines introduce extra YAML fields.
+    if re.fullmatch(r"[A-Za-z_/$][A-Za-z0-9_/$.-]*", value) and value.lower() not in {
+        "null", "true", "false", "yes", "no", "on", "off", "y", "n",
+    }:
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
 def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") -> str:
     target_fqn = str(item.get("target_fqn") or "").strip()
     if "." not in target_fqn:
@@ -219,11 +230,11 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
         if not source.get("source_server_alias") or not source.get("source_schema_name") or not source.get("source_table_name"):
             raise ValueError(f"Для JDBC-источника {target_fqn} не определены сервер, схема или таблица")
         lines.extend(["  distributed_by: '\"RN\"'", "  source:", "    source_type: jdbc",
-                      f"    source_server_alias: {json.dumps(source['source_server_alias'], ensure_ascii=False)}"])
+                      f"    source_server_alias: {_source_yaml_identifier(source['source_server_alias'])}"])
         source_filter = str(source.get("source_filter") or "").strip()
         lines.extend(["    source_filter: |-", *[f"      {line}" for line in source_filter.splitlines()]] if source_filter else ['    source_filter: ""'])
-        lines.extend([f"    source_schema_name: {json.dumps(source['source_schema_name'], ensure_ascii=False)}",
-                      f"    source_table_name: {json.dumps(source['source_table_name'], ensure_ascii=False)}"])
+        lines.extend([f"    source_schema_name: {_source_yaml_identifier(source['source_schema_name'])}",
+                      f"    source_table_name: {_source_yaml_identifier(source['source_table_name'])}"])
     lines.extend(["dq:", '  - check_type: "duplicates"', "    detail_store_flag: true", "    detail_store_limit: null"])
     if dq_filter:
         lines.append(f"    filter: {json.dumps(dq_filter, ensure_ascii=False)}")

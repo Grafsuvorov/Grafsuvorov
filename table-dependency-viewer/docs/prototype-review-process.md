@@ -195,7 +195,7 @@ API принимает `source_loads` — массив подготовленн�
 
 При создании задачи проверяется `on_dbt` в `tech_etl.dbt_entities_meta` для каждой переданной сущности. Поддерживаются записи с `entity_name` либо `entity_id` (имя читается из `tech_etl.entities_meta`). Результат чтения кешируется только на время создания одной задачи. Отсутствующая запись и `on_dbt=false` сохраняют обычную ETL-логику. Ошибка чтения флага останавливает создание до обращения в YouTrack.
 
-Для `on_dbt=true` в ETL MR создаются metadata YAML и все три файла `sql_query_recreate_init.sql`, `sql_query_insert_init.sql`, `sql_query_truncate.sql`. Их содержимое:
+Для `on_dbt=true` существующие таблицы в ETL не изменяются: обновления SQL и registry публикуются в dbt. Наличие таблицы проверяется по metadata YAML в каталоге выбранной сущности в ветке задачи ETL (либо в базовой ветке, если ветки задачи ещё нет), независимо от наличия физической таблицы в DEV и клиентского `is_new`. Только для новых таблиц в ETL MR создаются metadata YAML и все три файла `sql_query_recreate_init.sql`, `sql_query_insert_init.sql`, `sql_query_truncate.sql`. Их содержимое:
 
 ```sql
 SELECT 1; --см. dbt-модель dict_stg.tr2rusallfa1_hist
@@ -205,7 +205,7 @@ SELECT 1; --см. dbt-модель dict_stg.tr2rusallfa1_hist
 
 ## JDBC-источник в dbt registry для STG/dict_stg
 
-У подготовленных через форму STG таблиц registry дополнен `relation.tags`, `relation.distributed_by` и `relation.source`. Схема и таблица сохраняют введённый регистр, `scd_type=scd1`, ключи перечисляются строками в двойных кавычках, `distributed_by='"RN"'`, `source_type=jdbc`. Алиас сервера читается на сервере приложения из `tech_etl.source_servers_meta` по выбранному `server_id`: `source_server_alias`, затем `server_name`, затем `name`. Клиент не подставляет произвольный алиас.
+У подготовленных через форму STG таблиц registry дополнен `relation.tags`, `relation.distributed_by` и `relation.source`. Схема и таблица сохраняют введённый регистр, `scd_type=scd1`, ключи перечисляются строками в двойных кавычках, `distributed_by='"RN"'`, `source_type=jdbc`. Алиас сервера читается на сервере приложения из `tech_etl.source_servers_meta` по выбранному `server_id`: `source_server_alias`, затем `server_name`, затем `name`. Клиент не подставляет произвольный алиас. `source_server_alias`, `source_schema_name` и `source_table_name` записываются без внешних кавычек с сохранением регистра. Кавычки остаются для специальных значений, которые иначе изменили бы смысл YAML. Формат фильтра и `distributed_by` не меняется.
 
 Теги КХД — схема и переданные сущности. В ОХД добавляется алиас сервера; сущность для STG можно указать в форме, а отсутствие сущности сохраняет прежнюю совместимость ОХД. `relation.entity` содержит переданные сущности. Поле `source_filter` необязательное и вводится в форме «Фильтр источника для dbt» либо в одноимённом JSON-поле `/source-load/run` и `source_loads`. Непустой фильтр сохраняется YAML-блоком `|-` в `relation.source.source_filter`, отдельно от DQ `filter`. Он предназначен для dbt-загрузки и не добавляется в аргументы существующей функции первоначальной генерации STG в DEV. Остальные параметры этой функции не меняются.
 

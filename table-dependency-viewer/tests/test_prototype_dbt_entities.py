@@ -53,7 +53,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         params = {f.name: '' for f in fields(PrototypeIssueDeliveryDependencies)}
         params.update(save_file=lambda **kw: saved.append(kw) or {'branch_name': kw['branch_name']},
             create_meta_mr=lambda **kw: {}, publish_dbt=lambda **kw: {}, add_comment=lambda **kw: None,
-            entity_on_dbt=lambda name: True, yaml_repo_path=lambda e,s,t: f'meta_info/{e}/{s}/target/meta_data_file.yaml')
+            entity_on_dbt=lambda name: True, etl_object_exists=lambda **kw: False, yaml_repo_path=lambda e,s,t: f'meta_info/{e}/{s}/target/meta_data_file.yaml')
         item = dict(target_fqn='stg.SAP_Mixed', entity_name='MOVED', yaml_content='table_id: 51\nentity_id: 2\n',
                     paths=['table.sql'], is_new=True, key_attributes=['ID'])
         result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}}, review_items=[item], bundle={'files': []},
@@ -76,7 +76,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         params = {f.name: '' for f in fields(PrototypeIssueDeliveryDependencies)}
         params.update(save_gp_bundle=lambda **kw: saved.append(kw) or {'branch_name': kw['branch_name']},
             create_meta_mr=lambda **kw: {}, publish_dbt=lambda **kw: published.append(kw) or {}, add_comment=lambda **kw: None,
-            entity_on_dbt=lambda name: name == 'MOVED',
+            entity_on_dbt=lambda name: name == 'MOVED', etl_object_exists=lambda **kw: False,
             prepare_source_load=lambda **kw: {'MOVED': 'table_id: 1', 'LEGACY': 'table_id: 2'},
             yaml_repo_path=lambda e,s,t: f'meta_info/{e}/{s}/target/meta_data_file.yaml')
         result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
@@ -99,6 +99,118 @@ class DbtEntityMigrationTests(unittest.TestCase):
             create_prototype_review_issue(payload, None, dependencies=deps)
         create.assert_not_called()
 
+    def test_existing_dbt_review_table_is_updated_only_in_dbt(self):
+        for is_new in (True, False):
+            for exists in (True, False):
+                with self.subTest(is_new=is_new, exists=exists):
+                    save, publish, mr = Mock(return_value={}), Mock(return_value={}), Mock(return_value={})
+                    check = Mock(return_value=exists)
+                    params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
+                    params.update(save_file=save, publish_dbt=publish, create_meta_mr=mr,
+                        entity_on_dbt=lambda name: True, etl_object_exists=check,
+                        yaml_repo_path=lambda e,s,t: f'meta/{e}/{s}/{t}/meta_data_file.yaml')
+                    item = dict(target_fqn='dm.TABLE', entity_name='MOVED', is_new=is_new,
+                        yaml_content='table_id: 1', paths=['table.sql'])
+                    files = [{'path': 'table.sql', 'sql': 'INSERT INTO dm.TABLE SELECT 42;'}]
+                    result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
+                        review_items=[item], bundle={'files': files}, user=SimpleNamespace(email='tester'),
+                        dependencies=PrototypeIssueDeliveryDependencies(**params))
+                    self.assertIsNone(result['meta_error'])
+                    self.assertEqual(save.call_count, 0 if exists else 4)
+                    self.assertEqual(mr.call_count, 0 if exists else 1)
+                    self.assertEqual(result['meta_branch'], None if exists else 'feature/DWH-123')
+                    check.assert_called_once_with(entity_name='MOVED', schema_name='dm', table_name='table',
+                        branch_name='feature/DWH-123', author='tester')
+                    self.assertEqual(publish.call_args.kwargs['changed_files'], files)
+                    self.assertEqual(publish.call_args.kwargs['review_items'], [item])
+
+    def test_source_etl_existing_dbt_entities_are_skipped_independently(self):
+        for entities in (['EXISTING'], ['EXISTING', 'NEW'], ['EXISTING', 'LEGACY']):
+            with self.subTest(entities=entities):
+                save, publish, mr = Mock(return_value={}), Mock(return_value={}), Mock(return_value={})
+                params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
+                save.return_value = {'branch_name': 'feature/DWH-123'}
+                params.update(save_gp_bundle=save, publish_dbt=publish, create_meta_mr=mr,
+                    entity_on_dbt=lambda name: name != 'LEGACY',
+                    etl_object_exists=lambda **kw: kw['entity_name'] == 'EXISTING',
+                    prepare_source_load=lambda **kw: {e: f'entity_name: {e}' for e in entities},
+                    yaml_repo_path=lambda e,s,t: f'meta/{e}/{s}/{t}/meta_data_file.yaml')
+                load = dict(mode='khd', target_schema='dict_stg', target_table='Mixed',
+                    source_schema='SAPSR3', source_table='SRC', primary_key='ID', entity_name=', '.join(entities),
+                    yaml_content='table_id: 1', recreate_sql="select tech_etl.etl_source_to_greenplum_new(v_target_table_name := 'Mixed');",
+                    insert_sql='INSERT INTO actual_target SELECT 42;', truncate_sql='TRUNCATE actual_target;',
+                    _source_server={'server_name': 'oracle_test'})
+                result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
+                    review_items=[], bundle={'files': []}, source_load=[load], user=SimpleNamespace(email='tester'),
+                    dependencies=PrototypeIssueDeliveryDependencies(**params))
+                self.assertIsNone(result['meta_error'])
+                self.assertEqual(save.call_count, len(entities) - 1)
+                for call in save.call_args_list:
+                    values = call.kwargs
+                    self.assertNotEqual(values['entity_name'], 'EXISTING')
+                    for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
+                        self.assertEqual(values[kind], load[kind] if values['entity_name'] == 'LEGACY'
+                            else 'SELECT 1; --см. dbt-модель dict_stg.mixed\n')
+                published_item = publish.call_args.kwargs['review_items'][0]
+                self.assertEqual(published_item['entity_names'], entities)
+                self.assertEqual(published_item['source_load_sql'], load['recreate_sql'])
+                self.assertEqual(mr.call_count, int(len(entities) > 1))
+
+    def test_existing_primary_entity_does_not_skip_new_replica(self):
+        save, publish = Mock(return_value={}), Mock(return_value={})
+        params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
+        params.update(save_file=save, publish_dbt=publish, create_meta_mr=lambda **kw: {},
+            entity_on_dbt=lambda name: True, etl_object_exists=lambda **kw: kw['entity_name'] == 'EXISTING',
+            yaml_repo_path=lambda e,s,t: f'meta/{e}/{s}/{t}/meta_data_file.yaml')
+        item = dict(target_fqn='dm.table', entity_name='EXISTING', yaml_content='table_id: 1',
+            replica_yaml_contents={'NEW': 'table_id: 2'})
+        result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
+            review_items=[item], bundle={'files': []}, user=SimpleNamespace(email='tester'),
+            dependencies=PrototypeIssueDeliveryDependencies(**params))
+        self.assertIsNone(result['meta_error'])
+        self.assertEqual(save.call_count, 4)
+        self.assertTrue(all(call.kwargs['file_path'].startswith('meta/NEW/') for call in save.call_args_list))
+        self.assertTrue(all(call.kwargs['content'] == 'SELECT 1; --см. dbt-модель dm.table\n'
+                            for call in save.call_args_list[1:]))
+        self.assertEqual(publish.call_args.kwargs['review_items'], [item])
+
+    def test_failed_etl_existence_check_never_overwrites_existing_scripts(self):
+        save = Mock()
+        params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
+        params.update(save_file=save, publish_dbt=lambda **kw: {}, entity_on_dbt=lambda name: True,
+            etl_object_exists=Mock(side_effect=RuntimeError('Git unavailable')))
+        result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
+            review_items=[dict(target_fqn='dm.table', entity_name='MOVED', yaml_content='table_id: 1')],
+            bundle={'files': []}, user=SimpleNamespace(email='tester'),
+            dependencies=PrototypeIssueDeliveryDependencies(**params))
+        self.assertIn('Git unavailable', result['meta_error'])
+        save.assert_not_called()
+
+    def test_etl_existence_uses_task_branch_and_only_missing_object_means_new(self):
+        import ast
+        from pathlib import Path
+        tree = ast.parse(Path('api/main.py').read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_prototype_etl_object_exists')
+        class MissingObject(ValueError):
+            pass
+        read = Mock(return_value={'yaml_content': 'table_id: 42'})
+        context = dict(read_meta_workspace_branch_gp_bundle=read, MetaWorkspaceObjectNotFoundError=MissingObject,
+            ENTITY_META_GIT_REPO='/repo', ENTITY_META_GIT_META_ROOT='meta', META_WORKSPACE_ROOT='/work',
+            PROTOTYPE_ETL_BASE_BRANCH='develop')
+        exec(compile(ast.Module(body=[node], type_ignores=[]), 'api/main.py', 'exec'), context)
+        lookup = context['_prototype_etl_object_exists']
+        args = dict(entity_name='MOVED', schema_name='dict_stg', table_name='SAP_Mixed',
+            branch_name='feature/DWH-123', author='tester')
+        self.assertTrue(lookup(**args))
+        self.assertEqual(read.call_args.kwargs['branch_name'], args['branch_name'])
+        self.assertEqual(read.call_args.kwargs['base_branch'], 'develop')
+        self.assertEqual(read.call_args.kwargs['table_name'], 'SAP_Mixed')
+        read.side_effect = MissingObject('not found')
+        self.assertFalse(lookup(**args))
+        read.side_effect = RuntimeError('fetch failed')
+        with self.assertRaisesRegex(RuntimeError, 'fetch failed'):
+            lookup(**args)
+
 
 class JdbcSourceRegistryTests(unittest.TestCase):
     def load(self, mode):
@@ -117,9 +229,9 @@ class JdbcSourceRegistryTests(unittest.TestCase):
             self.assertIn('table_name: TR2_/RUSAL/LFA1_HIST', content)
             self.assertIn('distributed_by: \'"RN"\'', content)
             self.assertIn('source_type: jdbc', content)
-            self.assertIn('source_server_alias: "oracle_perptr2db"', content)
-            self.assertIn('source_schema_name: "SAPSR3"', content)
-            self.assertIn('source_table_name: "/RUSAL/LFA1_HIST"', content)
+            self.assertIn('source_server_alias: oracle_perptr2db', content)
+            self.assertIn('source_schema_name: SAPSR3', content)
+            self.assertIn('source_table_name: /RUSAL/LFA1_HIST', content)
             self.assertIn('source_filter: |-\n      "MANDT" = \'700\'\n      and "LIFNR" is not null', content)
             self.assertIn('    - "MANDT"\n    - "LIFNR"\n    - "ENDDA"', content)
             expected_tags = '["dict_stg", "ENTITY_NAME"' + (', "oracle_perptr2db"]' if mode == 'ohd' else ']')
@@ -157,3 +269,14 @@ class JdbcSourceRegistryTests(unittest.TestCase):
         content = build_registry_yaml(source_dbt_items([load])[0])
         self.assertIn('schema_name: DICT_STG', content)
         self.assertIn('source_filter: ""', content)
+
+    def test_source_names_keep_case_and_special_yaml_values_stay_strings(self):
+        load = self.load('khd')
+        load.update(source_table='mixed_Table', source_schema='sourceSchema')
+        content = build_registry_yaml(source_dbt_items([load])[0])
+        self.assertIn('source_schema_name: sourceSchema\n', content)
+        self.assertIn('source_table_name: mixed_Table\n', content)
+        load.update(source_schema='ON', source_table='table: name\ninjected: true')
+        content = build_registry_yaml(source_dbt_items([load])[0])
+        self.assertIn('source_schema_name: "ON"', content)
+        self.assertIn('source_table_name: "table: name\\ninjected: true"', content)

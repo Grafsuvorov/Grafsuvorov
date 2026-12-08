@@ -15,11 +15,11 @@ relation:
   distributed_by: '"RN"'
   source:
     source_type: jdbc
-    source_server_alias: "oracle_perptr2db"
+    source_server_alias: oracle_perptr2db
     source_filter: |-
       "MANDT" = '700'
-    source_schema_name: "SAPSR3"
-    source_table_name: "/RUSAL/LFA1_HIST"
+    source_schema_name: SAPSR3
+    source_table_name: /RUSAL/LFA1_HIST
 dq:
   - check_type: "duplicates"
     detail_store_flag: true

@@ -1724,6 +1724,7 @@ def _prototype_issue_delivery_dependencies() -> PrototypeIssueDeliveryDependenci
         entity_on_dbt=DbtEntityLookup(engine),
         source_server=_prototype_source_server,
         existing_etl_scripts=_prototype_existing_etl_scripts,
+        etl_object_exists=_prototype_etl_object_exists,
         yaml_repo_path=_prototype_review_yaml_repo_path,
         engine=engine,
         base_dir=BASE_DIR,
@@ -1844,6 +1845,19 @@ def _prototype_source_engine(mode):
         yield source_engine
     finally:
         source_engine.dispose()
+
+
+def _prototype_etl_object_exists(*, entity_name, schema_name, table_name, branch_name, author):
+    try:
+        read_meta_workspace_branch_gp_bundle(
+            git_repo_value=ENTITY_META_GIT_REPO, entity_git_root_value=ENTITY_META_GIT_META_ROOT,
+            workspace_root_value=META_WORKSPACE_ROOT, workspace_owner=author,
+            branch_name=branch_name, base_branch=PROTOTYPE_ETL_BASE_BRANCH,
+            entity_name=entity_name, schema_name=schema_name, table_name=table_name,
+        )
+        return True
+    except MetaWorkspaceObjectNotFoundError:
+        return False
 
 
 def _prototype_existing_etl_scripts(content):

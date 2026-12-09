@@ -1398,6 +1398,10 @@ def query_dev_table_checks(
     if not normalized:
         raise ValueError("Не удалось определить финальную таблицу")
     schema_name, table_name = normalized.split(".", 1)
+    requested_schema_name, requested_table_name = (
+        part[1:-1].replace('""', '"') if part.startswith('"') and part.endswith('"') else part
+        for part in _split_fqn_parts(target_fqn)
+    )
     table_clean = _clean_table_name(table_name)
     exec_engine = create_engine(dev_database_url)
     row_count = None
@@ -1419,6 +1423,10 @@ def query_dev_table_checks(
                           OR (:table_clean IS NOT NULL AND lower(c.relname) = :table_clean)
                       )
                     ORDER BY
+                      CASE WHEN n.nspname = :requested_schema_name
+                                 AND c.relname = :requested_table_name THEN 0 ELSE 1 END,
+                      CASE WHEN n.nspname = :requested_schema_name THEN 0 ELSE 1 END,
+                      CASE WHEN c.relname = :requested_table_name THEN 0 ELSE 1 END,
                       CASE WHEN lower(c.relname) = :table_name THEN 0 ELSE 1 END,
                       c.relname
                     LIMIT 1
@@ -1428,12 +1436,15 @@ def query_dev_table_checks(
                     "schema_name": schema_name,
                     "table_name": table_name,
                     "table_clean": table_clean,
+                    "requested_schema_name": requested_schema_name,
+                    "requested_table_name": requested_table_name,
                 },
             ).mappings().first()
             if not resolved_row:
                 raise ValueError(f"Объект `{target_fqn}` не найден в DEV после выполнения SQL")
             actual_schema_name = str(resolved_row.get("schema_name") or schema_name)
             actual_table_name = str(resolved_row.get("table_name") or table_name)
+            quoted_target = '"' + actual_schema_name.replace('"', '""') + '"."' + actual_table_name.replace('"', '""') + '"'
             distribution_clause = conn.execute(
                 text(
                     """
@@ -1457,7 +1468,7 @@ def query_dev_table_checks(
                 if distribution_match:
                     distributed_by = distribution_match.group(1).replace('"', "").strip()
             row_count = conn.execute(
-                text(f'SELECT COUNT(*) FROM "{actual_schema_name}"."{actual_table_name}"')
+                text(f'SELECT COUNT(*) FROM {quoted_target}')
             ).scalar()
             normalized_keys = [str(item).strip() for item in (key_attributes or []) if str(item).strip()]
             if normalized_keys:
@@ -1468,7 +1479,7 @@ def query_dev_table_checks(
                         SELECT COUNT(*)
                         FROM (
                             SELECT {group_by}
-                            FROM "{actual_schema_name}"."{actual_table_name}"
+                            FROM {quoted_target}
                             GROUP BY {group_by}
                             HAVING COUNT(*) > 1
                         ) dup

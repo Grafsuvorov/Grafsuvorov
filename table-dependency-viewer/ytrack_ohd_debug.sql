@@ -7,7 +7,7 @@ tail -n +2 "$0" | tr -d '\015' | bash -s -- "$@"; exit "${PIPESTATUS[2]}" # Norm
 docker compose exec -T api python - <<'PY'
 import json
 from urllib.error import HTTPError
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request
 from api import config
 from api.services.prototype_review_ohd import ohd_settings
@@ -18,7 +18,10 @@ settings = ohd_settings()
 token = settings.get("youtrack_token") or ""
 base = config.YOUTRACK_URL.rstrip("/")
 issue_id = "SDS-558"
-print("Сервер YouTrack:", urlsplit(base).hostname, flush=True)
+server = urlsplit(base)
+print("Сервер YouTrack:", server.hostname, "базовый путь:", server.path or "/", flush=True)
+print("Диагностика: lookup-v2", flush=True)
+print("Проект ОХД в настройках:", settings.get("youtrack_project_id"), settings.get("youtrack_project"), flush=True)
 print("OHD_YOUTRACK_TOKEN:", "задан" if token else "ПУСТО", flush=True)
 if not token:
     print("Задайте OHD_YOUTRACK_TOKEN в окружении API и пересоздайте контейнер.")
@@ -37,7 +40,7 @@ statuses = {}
 
 def read(label, path):
     print("\n" + label, flush=True)
-    request = Request(base + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+    request = Request(base + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Cache-Control": "no-cache"})
     try:
         with _urlopen_without_proxy(request, timeout=15,
                                    ssl_verify=_normalize_bool(config.YOUTRACK_SSL_VERIFY)) as response:
@@ -60,14 +63,50 @@ user = read("1. Учётка токена", "/api/users/me?fields=login,name")
 if user is not None:
     print(redact(json.dumps(user, ensure_ascii=False)), flush=True)
 
-issue_label = "2. Доступ к " + issue_id
+project_id = str(settings.get("youtrack_project_id") or "")
+if project_id:
+    project = read("2. Настроенный проект ОХД",
+                   "/api/admin/projects/" + quote(project_id, safe="") + "?fields=id,name,shortName")
+    if project is not None:
+        print(redact(json.dumps(project, ensure_ascii=False)), flush=True)
+
+issue_fields = "id,idReadable,summary,project(id,name,shortName)"
+issue_label = "3. Прямое чтение " + issue_id
 issue = read(issue_label,
-             "/api/issues/" + quote(issue_id, safe="") + "?fields=id,idReadable,summary,project(id,name)")
+             "/api/issues/" + quote(issue_id, safe="") + "?" + urlencode({"fields": issue_fields}))
 if issue is not None:
     print(redact(json.dumps(issue, ensure_ascii=False)), flush=True)
+
+found = read("4. Поиск " + issue_id,
+             "/api/issues?" + urlencode({"query": issue_id, "fields": issue_fields, "$top": 10}))
+if found is not None:
+    print(redact(json.dumps(found, ensure_ascii=False, indent=2)), flush=True)
+exact = [item for item in found or [] if isinstance(item, dict)
+         and str(item.get("idReadable") or "").casefold() == issue_id.casefold()] if isinstance(found, list) else []
+
+if issue is None and len(exact) == 1 and exact[0].get("id"):
+    internal_id = str(exact[0]["id"])
+    candidate = read("5. Чтение найденной задачи по внутреннему ID " + internal_id,
+                     "/api/issues/" + quote(internal_id, safe="") + "?" + urlencode({"fields": issue_fields}))
+    if candidate is not None:
+        print(redact(json.dumps(candidate, ensure_ascii=False)), flush=True)
+        if str(candidate.get("idReadable") or "").casefold() == issue_id.casefold():
+            issue = candidate
+        else:
+            print("Номер найденной задачи не совпадает; её поля не используются.", flush=True)
+
+if issue is None and project_id:
+    latest = read("5. Первые 5 доступных задач настроенного проекта",
+                  "/api/admin/projects/" + quote(project_id, safe="") + "/issues?"
+                  + urlencode({"fields": issue_fields, "$top": 5}))
+    if latest is not None:
+        print(redact(json.dumps(latest, ensure_ascii=False, indent=2)), flush=True)
+
+if issue is not None:
     fields = "idReadable,customFields(name,value(name,localizedName,presentation,text))"
-    details = read("3. Поля родительской задачи",
-                   "/api/issues/" + quote(issue_id, safe="") + "?fields=" + quote(fields, safe=",()"))
+    reference = str(issue.get("id") or issue_id)
+    details = read("6. Поля родительской задачи",
+                   "/api/issues/" + quote(reference, safe="") + "?" + urlencode({"fields": fields}))
     if details is not None:
         relevant = [field for field in details.get("customFields") or []
                     if field.get("name") in {"Направление", "Дашборд КХД/Направление", settings.get("direction_field")}]
@@ -76,9 +115,13 @@ if issue is not None:
 if 401 in statuses.values():
     print("\nЕсть ответ 401: соответствующий запрос не авторизован. Проверьте токен и его действительность.")
 if statuses.get(issue_label) == 404:
-    if statuses.get("1. Учётка токена") == 200:
-        print("\nТокен действующий, но задача не найдена или недоступна этой учётке.")
-    print("Проверьте номер, сервер и доступ учётки токена к задаче, включая ограничения видимости.")
+    if issue is not None:
+        print("\nПрямое чтение по номеру вернуло 404, но точная задача прочитана по внутреннему ID.")
+    elif exact:
+        print("\nПоиск нашёл точный номер, но чтение задачи не подтвердилось. Сравните ответы выше.")
+    else:
+        print("\nПрямое чтение и поиск не подтвердили задачу. Это ещё не доказывает проблему прав.")
+        print("Сравните полную ссылку задачи в браузере, проект и номера задач в списке выше.")
 if issue is not None:
     print("\nЗадача доступна; результат чтения полей указан выше.")
 PY

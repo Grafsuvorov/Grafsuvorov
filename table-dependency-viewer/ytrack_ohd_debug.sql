@@ -1,3 +1,4 @@
+tail -n +2 "$0" | tr -d '\015' | bash -s -- "$@"; exit "${PIPESTATUS[2]}" # Normalize CRLF before executing the script.
 # Диагностика доступа OHD_YOUTRACK_TOKEN к родительской задаче.
 # Это Bash-команда, не SQL-запрос для DBeaver.
 # Запуск из /root/table-dependency-viewer: bash ytrack_ohd_debug.sql
@@ -31,6 +32,9 @@ def redact(value):
     return str(value).replace(token, "***")
 
 
+statuses = {}
+
+
 def read(label, path):
     print("\n" + label, flush=True)
     request = Request(base + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
@@ -38,9 +42,11 @@ def read(label, path):
         with _urlopen_without_proxy(request, timeout=15,
                                    ssl_verify=_normalize_bool(config.YOUTRACK_SSL_VERIFY)) as response:
             data = json.loads(response.read().decode("utf-8") or "{}")
+        statuses[label] = 200
         print("HTTP 200", flush=True)
         return data
     except HTTPError as error:
+        statuses[label] = error.code
         body = error.read().decode("utf-8", errors="replace")
         print("HTTP", error.code, redact(body)[:1500], flush=True)
         error.close()
@@ -54,7 +60,8 @@ user = read("1. Учётка токена", "/api/users/me?fields=login,name")
 if user is not None:
     print(redact(json.dumps(user, ensure_ascii=False)), flush=True)
 
-issue = read("2. Доступ к " + issue_id,
+issue_label = "2. Доступ к " + issue_id
+issue = read(issue_label,
              "/api/issues/" + quote(issue_id, safe="") + "?fields=id,idReadable,summary,project(id,name)")
 if issue is not None:
     print(redact(json.dumps(issue, ensure_ascii=False)), flush=True)
@@ -66,7 +73,12 @@ if issue is not None:
                     if field.get("name") in {"Направление", "Дашборд КХД/Направление", settings.get("direction_field")}]
         print(redact(json.dumps(relevant, ensure_ascii=False, indent=2)), flush=True)
 
-print("\n401: запрос не авторизован; проверьте токен и его действительность.")
-print("404 для задачи: проверьте номер, сервер и доступ учётки токена к задаче.")
-print("200 для задачи: задача доступна; далее проверяем чтение её полей.")
+if 401 in statuses.values():
+    print("\nЕсть ответ 401: соответствующий запрос не авторизован. Проверьте токен и его действительность.")
+if statuses.get(issue_label) == 404:
+    if statuses.get("1. Учётка токена") == 200:
+        print("\nТокен действующий, но задача не найдена или недоступна этой учётке.")
+    print("Проверьте номер, сервер и доступ учётки токена к задаче, включая ограничения видимости.")
+if issue is not None:
+    print("\nЗадача доступна; результат чтения полей указан выше.")
 PY

@@ -19,6 +19,11 @@ from api.services.prototype_review_delivery import publish_dbt_registry
 
 
 class OhdPrototypeReviewTests(unittest.TestCase):
+    def test_blank_ohd_direction_field_uses_dashboard_default(self):
+        for configured in ("", "   ", " Дашборд КХД/Направление "):
+            with self.subTest(configured=configured), patch.dict(os.environ, {"OHD_YOUTRACK_DIRECTION_FIELD_NAME": configured}):
+                self.assertEqual(ohd_settings()["direction_field"], "Дашборд КХД/Направление")
+
     def test_ohd_youtrack_token_is_separate_and_required_only_for_delivery(self):
         env = {"OHD_GITLAB_API_URL": "https://ohd.example/api/v4", "OHD_GITLAB_TOKEN": "ohd-git",
                "OHD_ANALYST_GITLAB_PROJECT": "ohd/analyst", "OHD_DBT_GITLAB_PROJECT": "ohd/dbt",

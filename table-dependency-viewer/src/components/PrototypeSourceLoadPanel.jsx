@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { adminApi } from "../api/admin.js";
-import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel } from "../utils/prototypeSourceBatch.js";
+import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
 const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", entity_name: "" };
 
@@ -124,6 +124,9 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
   const [rows, setRows] = useState([]);
   const [runningAll, setRunningAll] = useState(false);
   const [task, setTask] = useState({ summary: "", direction: "", release_date: "", parent_issue: "" });
+  const [parentLoading, setParentLoading] = useState(false);
+  const parentLookup = useRef(0);
+  useEffect(() => () => { parentLookup.current += 1; }, []);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null);
   const [error, setError] = useState("");
@@ -141,6 +144,22 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
     try { for (const row of rows.filter((r) => r.selected && !r.ready)) await editors.current[row.id]?.run(); }
     finally { setRunningAll(false); }
   };
+  const lookupParent = async () => {
+    if (parentLoading || !task.parent_issue.trim()) return;
+    const lookupId = ++parentLookup.current;
+    setParentLoading(true); setError("");
+    try {
+      const context = await lookupPrototypeParentIssue(adminApi, task.parent_issue, mode);
+      if (lookupId !== parentLookup.current) return;
+      setTask((prev) => ({ ...prev, parent_issue: context.issue_id, direction: context.direction }));
+      onTaskDefaults?.("parent_issue", context.issue_id);
+      onTaskDefaults?.("direction", context.direction);
+    } catch (e) {
+      if (lookupId === parentLookup.current) setError(e?.message || "Не удалось загрузить родительскую задачу");
+    } finally {
+      if (lookupId === parentLookup.current) setParentLoading(false);
+    }
+  };
   const createTask = async () => {
     if (creating || disabled || combinedAction?.creating) return;
     if (typeof combinedAction?.onCreate !== "function") { setError("Не подключён обработчик общей задачи. Обновите оба файла интерфейса Prototype Review"); return; }
@@ -149,7 +168,7 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
     catch (e) { setError(e.message); } finally { setCreating(false); }
   };
   const taskCreating = creating || Boolean(combinedAction?.creating);
-  const busy = disabled || taskCreating || runningAll || rows.some((row) => row.busy || row.lookupBusy);
+  const busy = disabled || taskCreating || runningAll || parentLoading || rows.some((row) => row.busy || row.lookupBusy);
   return <section className="cc-surface prototype-source-load">
     <div className="section-title">STG: таблицы из источников · {mode.toUpperCase()}</div>
     <p className="muted">Добавьте таблицы и сгенерируйте каждую в DEV. Готовые результаты сохраняются отдельно. Затем создайте одну задачу для STG или объедините их с проверенным diff.</p>
@@ -188,8 +207,17 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
       </> : <>
         <p className="muted">Кнопка создаст одну задачу со всеми выбранными объектами. Чтобы включить diff, укажите MR выше и выполните ревью перед созданием.</p>
         <div className="prototype-step-grid">
-          {[ ["summary", "Название задачи"], ["direction", "Дашборд КХД/Направление *"], ["release_date", "Дата релиза"], ["parent_issue", "Родительская задача"] ].map(([name, label]) =>
+          {[ ["summary", "Название задачи"], ["direction", "Дашборд КХД/Направление *"], ["release_date", "Дата релиза"] ].map(([name, label]) =>
             <label key={name} className="prototype-step-field"><span className="slow-select-label">{label}</span><input className="slow-entity-select" type={name === "release_date" ? "date" : "text"} value={task[name]} disabled={busy} onChange={(e) => { setTask((prev) => ({ ...prev, [name]: e.target.value })); onTaskDefaults?.(name, e.target.value); }} /></label>)}
+          <label className="prototype-step-field"><span className="slow-select-label">Родительская задача</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="slow-entity-select" value={task.parent_issue} disabled={busy} placeholder={mode === "ohd" ? "SDS-123" : "DWH-123"}
+                onChange={(e) => { const value = e.target.value.toUpperCase(); setTask((prev) => ({ ...prev, parent_issue: value })); onTaskDefaults?.("parent_issue", value); }}
+                onBlur={lookupParent} />
+              <button type="button" className="btn btn-ghost" disabled={busy || !task.parent_issue.trim()} onClick={lookupParent}>{parentLoading ? "Загружаем…" : "Подтянуть"}</button>
+            </div>
+            <span className="muted">Из родительской задачи подставится «Дашборд КХД/Направление».</span>
+          </label>
         </div>
         <div className="prototype-source-task-actions">
         <button type="button" className="btn btn-primary" disabled={busy || Boolean(created?.issue?.issue_id)} aria-busy={taskCreating} onClick={createTask}>{taskCreating ? "Создаём задачу и MR…" : `Создать задачу · STG: ${summary.selected}`}</button>

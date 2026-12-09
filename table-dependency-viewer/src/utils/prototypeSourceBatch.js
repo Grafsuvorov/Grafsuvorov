@@ -1,3 +1,13 @@
+export async function lookupPrototypeParentIssue(api, issueValue, mode) {
+  const issueId = String(issueValue || "").trim().toUpperCase();
+  const context = await api.prototypeReviewParentIssue(issueId, mode);
+  const direction = String(context?.direction || "").trim();
+  if (!direction) {
+    throw new Error(`В задаче ${issueId} не удалось прочитать «Дашборд КХД/Направление». Проверьте заполнение поля и доступ токена приложения к нему.`);
+  }
+  return { ...context, issue_id: context?.issue_id || issueId, direction };
+}
+
 export function summarizeSourceBatch(rows) {
   const selected = rows.filter((row) => row.selected);
   const loads = selected.filter((row) => row.ready && !row.busy).map((row) => row.ready);

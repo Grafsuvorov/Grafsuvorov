@@ -30,7 +30,7 @@ def ohd_settings():
         "youtrack_project": os.getenv("OHD_YOUTRACK_PROJECT", "ОХД - Общее Хранилище Данных (Данные партнеров)"),
         "youtrack_project_id": os.getenv("OHD_YOUTRACK_PROJECT_ID", "").strip() or VERIFIED_PROJECT_ID,
         "youtrack_queue": os.getenv("OHD_YOUTRACK_QUEUE", ""),
-        "direction_field": os.getenv("OHD_YOUTRACK_DIRECTION_FIELD_NAME", "Дашборд КХД/Направление"),
+        "direction_field": os.getenv("OHD_YOUTRACK_DIRECTION_FIELD_NAME", "").strip() or "Дашборд КХД/Направление",
     }
 
 

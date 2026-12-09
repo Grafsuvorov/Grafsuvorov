@@ -893,6 +893,21 @@ class LoadMergeRequestSqlBundleTests(unittest.TestCase):
 
 
 class YTrackIssueContextTests(unittest.TestCase):
+    def test_ohd_parent_reads_string_dashboard_instead_of_enum_direction(self):
+        payload = json.dumps({
+            "idReadable": "SDS-17", "summary": "Parent OHD task",
+            "customFields": [
+                {"name": "Направление", "value": {"name": "Финансы"}},
+                {"name": "Дашборд КХД/Направление", "value": "FI-0100 Дебиторская и кредиторская задолженность"},
+            ],
+        }).encode("utf-8")
+        with patch.object(prototype_review, "_urlopen_without_proxy",
+                          return_value=LoadMergeRequestSqlBundleTests.FakeResponse(payload)):
+            result = get_ytrack_issue_context(base_url="https://youtrack.example", token="ohd-token",
+                issue_id="sds-17", direction_field_name="Дашборд КХД/Направление", ssl_verify="true")
+        self.assertEqual(result["issue_id"], "SDS-17")
+        self.assertEqual(result["direction"], "FI-0100 Дебиторская и кредиторская задолженность")
+
     def test_reads_dashboard_direction_from_parent_issue(self) -> None:
         payload = json.dumps({
             "idReadable": "DWH-17",

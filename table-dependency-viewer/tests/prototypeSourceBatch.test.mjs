@@ -76,3 +76,25 @@ test('dbt source filter and entities autofill without replacing a manual filter'
   assert.equal(sourceDetailsForm(form, details).entity_name, 'DAILY');
   assert.equal(sourceDetailsForm({ ...form, source_filter: 'manual' }, details, new Set(['source_filter'])).source_filter, 'manual');
 });
+
+test('parent lookup keeps the selected contour and returns dashboard text', async () => {
+  const { lookupPrototypeParentIssue } = await import('../src/utils/prototypeSourceBatch.js');
+  for (const mode of ['khd', 'ohd']) {
+    const calls = [];
+    const api = { prototypeReviewParentIssue: async (...args) => {
+      calls.push(args);
+      return { issue_id: 'SDS-17', direction: ' FI-0100 Дебиторская и кредиторская задолженность ' };
+    } };
+    const result = await lookupPrototypeParentIssue(api, ' sds-17 ', mode);
+    assert.deepEqual(calls, [['SDS-17', mode]]);
+    assert.equal(result.direction, 'FI-0100 Дебиторская и кредиторская задолженность');
+  }
+});
+
+test('empty parent dashboard is reported instead of silently preserving unrelated direction', async () => {
+  const { lookupPrototypeParentIssue } = await import('../src/utils/prototypeSourceBatch.js');
+  await assert.rejects(lookupPrototypeParentIssue({ prototypeReviewParentIssue: async () => ({ direction: '' }) },
+    'SDS-17', 'ohd'), /SDS-17.*Дашборд КХД\/Направление/);
+  await assert.rejects(lookupPrototypeParentIssue({ prototypeReviewParentIssue: async () => { throw Error('HTTP 403'); } },
+    'SDS-17', 'ohd'), /HTTP 403/);
+});

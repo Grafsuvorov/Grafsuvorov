@@ -7,7 +7,7 @@ import { mergeReviewRetry, reviewItemNeedsRetry, reviewResultWithItems } from ".
 import { reviewItemProgress, reviewProgressSummary } from "../utils/prototypeReviewProgress.js";
 import BusinessDqPanel from "./BusinessDqPanel.jsx";
 import PrototypeSourceLoadPanel from "./PrototypeSourceLoadPanel.jsx";
-import { sourceTaskWarning, combinedTaskLabel, taskCreationBlockReason } from "../utils/prototypeSourceBatch.js";
+import { sourceTaskWarning, combinedTaskLabel, taskCreationBlockReason, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
 const DEFAULT_FORM = {
   summary: "",
@@ -260,7 +260,7 @@ export default function AdminPrototypeReviewPage() {
     setParentLoading(true);
     setError(null);
     try {
-      const payload = await adminApi.prototypeReviewParentIssue(issueId, reviewMode);
+      const payload = await lookupPrototypeParentIssue(adminApi, issueId, reviewMode);
       setForm((prev) => ({ ...prev, parent_issue: payload?.issue_id || issueId, direction: payload?.direction || prev.direction }));
     } catch (err) {
       setError(err?.message || "Не удалось загрузить родительскую задачу");

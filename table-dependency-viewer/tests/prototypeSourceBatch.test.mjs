@@ -98,3 +98,19 @@ test('empty parent dashboard is reported instead of silently preserving unrelate
   await assert.rejects(lookupPrototypeParentIssue({ prototypeReviewParentIssue: async () => { throw Error('HTTP 403'); } },
     'SDS-17', 'ohd'), /HTTP 403/);
 });
+
+test('current details use physical columns while keeping dbt YAML parameters and manual edits', () => {
+  const form = { fields: 'ALL', primary_key: '', source_filter: '' };
+  const details = { fields_source: 'dev', metadata_source: 'dbt', fields: 'Id,/BIC/KEY,Value',
+    metadata: { fields: 'STALE_YAML_FIELD', unique_key: ['Id', '/BIC/KEY'], source_schema_name: 'SAPSR3',
+      source_table_name: '/RUSAL/TABLE', source_filter: 'ID > 0', source_id: 29, distribution_field: 'RN' } };
+  const result = sourceDetailsForm(form, details);
+  assert.equal(result.fields, 'Id,/BIC/KEY,Value');
+  assert.equal(result.primary_key, '"Id" || "/BIC/KEY"');
+  assert.equal(result.source_schema, 'SAPSR3');
+  assert.equal(result.source_table, '/RUSAL/TABLE');
+  assert.equal(result.server_id, '29');
+  assert.equal(result.source_filter, 'ID > 0');
+  assert.equal(result.distribution_field, 'RN');
+  assert.equal(sourceDetailsForm({ ...form, fields: 'MANUAL' }, details, new Set(['fields'])).fields, 'MANUAL');
+});

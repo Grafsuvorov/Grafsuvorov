@@ -75,7 +75,7 @@ POST /auth/login
 | POST | `/create-combined-issue` | Создать одну задачу по MR и набору STG вместе |
 | GET | `/source-load/servers?mode=khd` | Получить доступные `server_id` выбранного контура |
 | GET | `/source-load/tables?target_schema=stg&mode=khd` | Получить таблицы target |
-| GET | `/source-load/table-details?target_schema=stg&target_table=NAME&mode=khd` | Получить сохранённые параметры загрузки |
+| GET | `/source-load/table-details?target_schema=stg&target_table=NAME&mode=khd` | Параметры из dbt/ETL YAML и поля DEV-таблицы |
 | POST | `/source-load/run` | Сгенерировать и загрузить одну STG-таблицу |
 | POST | `/source-load/create-issue` | Старый метод создания задачи по одной STG; для новых интеграций используйте `/create-issue` и `source_loads` |
 
@@ -182,7 +182,7 @@ POST /api/admin/prototype-review/source-load/run
 }
 ```
 
-Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В ОХД `entity_name` можно оставить пустым либо передать для `relation.entity` и тегов. Необязательный `source_filter` сохраняется в dbt YAML источника; первичная генерация в DEV использует прежний вызов функции.
+Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В ОХД `entity_name` можно оставить пустым; в dbt YAML сущность не включается в `relation.entity` и теги. Необязательный `source_filter` сохраняется в dbt YAML источника; первичная генерация в DEV использует прежний вызов функции.
 
 В ответе проверьте `status="ok"`; сохраните `recreate_sql`, `insert_sql`, `truncate_sql`, `yaml_content`, `yaml_contents`, `fields`. `notices` — диагностический вывод; его не добавляют к SQL. Ответ с `status="error"` не подходит для создания задачи, даже при HTTP 200.
 
@@ -240,3 +240,5 @@ POST /api/admin/prototype-review/create-issue
 Состояния review хранятся в памяти API. Перезапуск контейнера теряет `job_id`; сохраните полученный результат на стороне клиента. Сохранение переменных Postman не восстанавливает потерянный серверный запуск.
 
 В КХД SQL и STG выполняются в `DEV_DATABASE_URL`, в ОХД — только в `OHD_DEV_DATABASE_URL`. Сервисная учётная запись БД и токены GitLab/YouTrack берутся из настроек сервера. Получателем задачи, MR и уведомлений управляет та же логика приложения, что и при работе через интерфейс.
+
+Для `/source-load/table-details` параметры существующих объектов с `on_dbt=true` берутся из dbt registry YAML; для legacy-сущностей КХД — из ETL YAML/SQL. ОХД читает свой dbt registry. Поле `fields` существующей таблицы берётся только из DEV-колонок, без `DTTM_INSERTED`, `DTTM_UPDATED`, `JOB_NAME`, `DELETED_FLAG`, `IS_ACTUAL`, `RN`. `fields_source=dev` означает физические колонки, `unspecified` — таблицы ещё нет и используется `ALL`. `metadata_source=dbt|etl|none` указывает источник остальных параметров.

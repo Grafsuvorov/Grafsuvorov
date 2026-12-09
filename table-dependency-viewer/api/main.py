@@ -1910,111 +1910,111 @@ def get_admin_prototype_source_tables(target_schema: str, request: Request, mode
 
 
 def get_admin_prototype_source_table_details(target_schema: str, target_table: str, request: Request, mode: str = "khd"):
-    """Restore the saved source projection from YAML or canonical loader SQL."""
+    """Restore source settings from the owning framework, fields from DEV."""
     from .services.stg_source_loader import source_loader_metadata, restore_source_server_id
+    from .services.prototype_review_dbt import dbt_registry_path
     user = _require_authenticated(request)
     try:
-        if mode == "ohd":
-            with _prototype_source_engine(mode) as source_engine:
-                tables = list_target_tables(source_engine, target_schema, target_table)
-            selected = next((row for row in tables if row["table_name"].lower() == target_table.strip().strip('"').lower()), None)
-            selected = selected or {"table_name": target_table.strip().strip('"')}
-            from .services.prototype_review_dbt import dbt_model_sql_path, dbt_registry_path
-            settings = ohd_settings()
-            metadata, source_sql, source_yaml = {}, "", ""
-            if settings.get("project") and settings.get("token") and settings.get("api_url"):
-                source_sql = _prototype_gitlab_file_content(
-                    project=settings["project"], token=settings["token"], ref="main",
-                    file_path=dbt_model_sql_path(target_schema, selected["table_name"]),
-                    api_url=settings["api_url"], ssl_verify=settings["ssl_verify"],
-                )
-                source_yaml = _prototype_gitlab_file_content(
-                    project=settings["project"], token=settings["token"], ref="main",
-                    file_path=dbt_registry_path(target_schema, selected["table_name"]),
-                    api_url=settings["api_url"], ssl_verify=settings["ssl_verify"],
-                )
-                raw_metadata = yaml.safe_load(source_yaml or "") or {}
-                if isinstance(raw_metadata, dict):
-                    metadata = {**raw_metadata, **(raw_metadata.get("relation") or {})}
-            metadata, fields_source = source_loader_metadata(metadata, source_sql or "")
-            if metadata.get("source_server_alias") and metadata.get("source_id") is None:
-                with _prototype_source_engine(mode) as source_engine:
-                    metadata = restore_source_server_id(source_engine, metadata)
-            return {"table_name": selected["table_name"], "found": bool(tables or source_sql or source_yaml),
-                    "fields": metadata["fields"], "fields_source": fields_source,
-                    "metadata": metadata, "entity_name": "", "entity_id": None}
-        tables = list_target_tables(dev_engine, target_schema, target_table)
-        selected = next(
-            (row for row in tables if str(row.get("table_name") or "").lower() == str(target_table or "").strip().strip('"').lower()),
-            None,
-        )
-        selected = selected or {"table_name": target_table.strip().strip('"')}
+        with _prototype_source_engine(mode) as source_engine:
+            tables = list_target_tables(source_engine, target_schema, target_table)
+            requested = target_table.strip().strip('"')
+            selected = next((row for row in tables if row["table_name"] == requested), None)
+            selected = selected or next((row for row in tables if row["table_name"].lower() == requested.lower()), None)
+            table_name = selected["table_name"] if selected else requested
+            meta_row, metadata, saved_sql = None, {}, ""
+            metadata_source = "none"
+            entity_name = ""
+            on_dbt = None
+            migrated = mode == "ohd"
+            if mode != "ohd":
+                with engine.connect() as conn:
+                    meta_rows = conn.execute(text(f"""
+                        SELECT t.entity_id, e.entity_name
+                        FROM {TABLE_TABLES_META} t
+                        LEFT JOIN {TABLE_ENTITIES_META} e ON e.entity_id = t.entity_id
+                        WHERE lower(t.table_schema) = lower(:schema_name)
+                          AND lower(t.table_name) = lower(:table_name)
+                        ORDER BY t.table_id DESC
+                    """), {"schema_name": target_schema, "table_name": table_name}).mappings().all()
+                on_dbt = DbtEntityLookup(engine)
+                # The same STG table can belong to multiple schedules. A newer
+                # legacy row must not hide an entity already moved to dbt.
+                moved_rows = [row for row in meta_rows if row.get("entity_name") and on_dbt(row["entity_name"])]
+                migrated = bool(moved_rows)
+                meta_row = next(iter(moved_rows or meta_rows), None)
+                entity_name = str((meta_row or {}).get("entity_name") or "").strip()
 
-        with engine.connect() as conn:
-            meta_row = conn.execute(text(f"""
-                SELECT t.entity_id, e.entity_name
-                FROM {TABLE_TABLES_META} t
-                LEFT JOIN {TABLE_ENTITIES_META} e ON e.entity_id = t.entity_id
-                WHERE lower(t.table_schema) = lower(:schema_name)
-                  AND lower(t.table_name) = lower(:table_name)
-                ORDER BY t.table_id DESC
-                LIMIT 1
-            """), {
-                "schema_name": target_schema,
-                "table_name": selected["table_name"],
-            }).mappings().first()
+            # A registry can identify a new dbt table with no ETL tables_meta row.
+            # Known legacy entities must not depend on availability of dbt GitLab.
+            if migrated or (not entity_name and DBT_GITLAB_TOKEN):
+                if mode == "ohd":
+                    settings = ohd_settings()
+                    if not all(settings.get(key) for key in ("project", "token", "api_url")):
+                        raise ValueError("Для чтения dbt YAML ОХД настройте GitLab API, проект и токен ОХД")
+                    options = dict(project=settings["project"], token=settings["token"], ref="main",
+                                   api_url=settings["api_url"], ssl_verify=settings["ssl_verify"])
+                else:
+                    if not DBT_GITLAB_TOKEN or not DBT_GITLAB_PROJECT:
+                        raise ValueError("Сущность переведена на dbt: настройте DBT_GITLAB_PROJECT и DBT_GITLAB_TOKEN")
+                    options = dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT), token=DBT_GITLAB_TOKEN,
+                                   ref=str(DBT_GITLAB_TARGET_BRANCH or "main").strip() or "main")
+                content = _prototype_gitlab_file_content(
+                    file_path=dbt_registry_path(target_schema, table_name), **options)
+                registry = yaml.safe_load(content or "") or {}
+                if not isinstance(registry, dict) or not isinstance(registry.get("relation", {}), dict):
+                    raise ValueError(f"Некорректный dbt YAML для {target_schema}.{table_name}")
+                relation = registry.get("relation") or {}
+                names = relation.get("entity") or []
+                if isinstance(names, str):
+                    names = source_load_entity_names(names)
+                if not isinstance(names, list):
+                    raise ValueError(f"Некорректный список сущностей в dbt YAML для {target_schema}.{table_name}")
+                names = [str(name).strip() for name in names if str(name).strip()]
+                if not entity_name and mode != "ohd":
+                    migrated = any(on_dbt(name) for name in names)
+                if migrated and not relation and mode != "ohd":
+                    raise ValueError(f"Для объекта на dbt {target_schema}.{table_name} не найден registry YAML; ETL-параметры не используются")
+                if migrated and relation:
+                    if (str(relation.get("schema_name") or "").casefold() != target_schema.casefold()
+                            or str(relation.get("table_name") or "").casefold() != table_name.casefold()):
+                        raise ValueError(f"Имя объекта в dbt YAML не совпадает с {target_schema}.{table_name}")
+                    metadata = dict(relation)
+                    metadata_source = "dbt"
+                    if mode != "ohd" and names:
+                        entity_name = ", ".join(names)
 
-        entity_name = str((meta_row or {}).get("entity_name") or "").strip()
-        metadata: dict[str, Any] = {}
-        saved_sql = ""
-        if entity_name:
-            try:
-                bundle = read_meta_workspace_branch_gp_bundle(
-                    git_repo_value=ENTITY_META_GIT_REPO,
-                    entity_git_root_value=ENTITY_META_GIT_META_ROOT,
-                    workspace_root_value=META_WORKSPACE_ROOT,
-                    workspace_owner=user.email,
-                    branch_name=PROTOTYPE_ETL_BASE_BRANCH,
-                    base_branch=PROTOTYPE_ETL_BASE_BRANCH,
-                    entity_name=entity_name,
-                    schema_name=target_schema,
-                    table_name=selected["table_name"],
-                )
-                raw_metadata = yaml.safe_load(bundle.get("yaml_content") or "") or {}
-                if isinstance(raw_metadata, dict):
-                    metadata = raw_metadata
-                    saved_sql = bundle.get("recreate_sql") or ""
-                    entity_name = str(metadata.get("entity_name") or entity_name).strip()
-            except MetaWorkspaceObjectNotFoundError:
-                # Hand-created DEV tables may not have YAML yet. Keep the
-                # picker usable; generation will create their metadata.
-                pass
+            if mode != "ohd" and not migrated and entity_name:
+                try:
+                    bundle = read_meta_workspace_branch_gp_bundle(
+                        git_repo_value=ENTITY_META_GIT_REPO, entity_git_root_value=ENTITY_META_GIT_META_ROOT,
+                        workspace_root_value=META_WORKSPACE_ROOT, workspace_owner=user.email,
+                        branch_name=PROTOTYPE_ETL_BASE_BRANCH, base_branch=PROTOTYPE_ETL_BASE_BRANCH,
+                        entity_name=entity_name, schema_name=target_schema, table_name=table_name,
+                    )
+                    raw_metadata = yaml.safe_load(bundle.get("yaml_content") or "") or {}
+                    if isinstance(raw_metadata, dict):
+                        metadata = raw_metadata
+                        saved_sql = bundle.get("recreate_sql") or ""
+                        entity_name = str(metadata.get("entity_name") or entity_name).strip()
+                        metadata_source = "etl"
+                except MetaWorkspaceObjectNotFoundError:
+                    pass
 
-        if DBT_GITLAB_TOKEN:
-            from .services.prototype_review_dbt import dbt_model_sql_path, dbt_registry_path
-            registry_text = _prototype_gitlab_file_content(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),
-                token=DBT_GITLAB_TOKEN, file_path=dbt_registry_path(target_schema, selected["table_name"]),
-                ref=DBT_GITLAB_TARGET_BRANCH or "main")
-            registry = yaml.safe_load(registry_text or "") or {}
-            relation = (registry.get("relation") or {}) if isinstance(registry, dict) else {}
-            if relation.get("source"):
-                metadata = {**relation, **metadata, "source": relation["source"]}
-                dbt_sql = _prototype_gitlab_file_content(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),
-                    token=DBT_GITLAB_TOKEN, file_path=dbt_model_sql_path(target_schema, selected["table_name"]),
-                    ref=DBT_GITLAB_TARGET_BRANCH or "main")
-                saved_sql = dbt_sql or saved_sql
-        metadata, fields_source = source_loader_metadata(metadata, saved_sql)
-        metadata = restore_source_server_id(dev_engine, metadata)
-        return {
-            "found": bool(tables or meta_row),
-            "table_name": selected["table_name"],
-            "fields": metadata["fields"],
-            "fields_source": fields_source,
-            "primary_key": metadata.get("primary_key") or "",
-            "entity_id": (meta_row or {}).get("entity_id"),
-            "entity_name": entity_name,
-            "metadata": metadata,
-        }
+            metadata, _ = source_loader_metadata(metadata, saved_sql)
+            metadata = restore_source_server_id(source_engine, metadata)
+            # list_target_tables excludes RN and the five audit/system columns.
+            if selected and not selected.get("fields"):
+                raise ValueError(f"В DEV-таблице {target_schema}.{table_name} нет несистемных полей для подстановки")
+            metadata["fields"] = selected["fields"] if selected else "ALL"
+            return {
+                "found": bool(selected or meta_row or metadata_source == "dbt"),
+                "table_name": table_name, "fields": metadata["fields"],
+                "fields_source": "dev" if selected else "unspecified",
+                "metadata_source": metadata_source,
+                "primary_key": metadata.get("primary_key") or "",
+                "entity_id": (meta_row or {}).get("entity_id"),
+                "entity_name": entity_name, "metadata": metadata,
+            }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

@@ -29,7 +29,7 @@ export function sourceTargetKey(value) {
 export function sourceDetailsForm(form, details, touched = new Set()) {
   const meta = details.metadata || {};
   const values = {
-    fields: meta.fields || details.fields || "ALL",
+    fields: details.fields_source === "dev" ? details.fields : (meta.fields || details.fields || "ALL"),
     primary_key: meta.primary_key || (meta.key_attributes || meta.unique_key || []).map((name) => `"${name}"`).join(' || ') || details.primary_key,
     source_schema: meta.source_schema_name,
     source_table: meta.source_table_name,

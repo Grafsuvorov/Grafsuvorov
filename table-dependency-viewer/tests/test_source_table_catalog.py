@@ -7,7 +7,7 @@ from api.services.stg_source_loader import list_target_tables
 class SourceTableCatalogTests(unittest.TestCase):
     def test_catalog_preserves_case_and_key_order_and_omits_technical_fields(self):
         rows = [{"table_name": "s1c_Mixed", "column_name": name, "ordinal_position": pos,
-                 "primary_key_positions": [2, 1]} for pos, name in enumerate(["ID", "/BIC/KEY", "RN", "DTTM_UPDATED"], 1)]
+                 "primary_key_positions": [2, 1]} for pos, name in enumerate(["ID", "/BIC/KEY", "RN", "DTTM_UPDATED", "dttm_inserted", "Job_Name", "DELETED_FLAG", "IS_ACTUAL"], 1)]
         rows.append({"table_name": "TechOnly", "column_name": "DTTM_UPDATED", "ordinal_position": 1, "primary_key_positions": None})
         engine = MagicMock()
         conn = engine.connect.return_value.__enter__.return_value
@@ -34,49 +34,6 @@ class SourceTableCatalogTests(unittest.TestCase):
             list_target_tables(engine, "public")
         engine.connect.assert_not_called()
 
-    def test_ohd_target_details_read_source_arguments_from_ohd_sql(self):
-        import ast
-        from contextlib import contextmanager
-        from pathlib import Path
-        from types import SimpleNamespace
-        from api.services.stg_source_loader import source_loader_parameters_from_sql
-        node = next(n for n in ast.parse(Path("api/main.py").read_text()).body
-                    if isinstance(n, ast.FunctionDef) and n.name == "get_admin_prototype_source_table_details")
-        calls = []
-        @contextmanager
-        def source_engine(mode):
-            self.assertEqual(mode, "ohd")
-            yield "ohd-engine"
-        sql = "SELECT loader(v_source_schema_name := 'SAPSR3', v_source_table_name := '/BIC/TABLE', v_pk := '\"ID\"', v_server_id := '2');"
-        def physical(engine, schema, table):
-            self.assertEqual((engine, schema, table), ("ohd-engine", "stg", "existingmixed"))
-            return [{"table_name": "ExistingMixed", "fields": "ID,KEY", "primary_key": ""}]
-        namespace = {"__package__": "api", "Request": object,
-            "_require_authenticated": lambda _: SimpleNamespace(email="user@example.com"),
-            "_prototype_source_engine": source_engine, "list_target_tables": physical,
-            "ohd_settings": lambda: {"project": "ohd/dbt", "token": "ohd-token", "api_url": "https://ohd.example/api/v4", "ssl_verify": False},
-            "_prototype_gitlab_file_content": lambda **kw: calls.append(kw) or ('{}' if kw["file_path"].endswith(".yml") else sql),
-            "yaml": SimpleNamespace(safe_load=__import__("json").loads),
-            "source_loader_parameters_from_sql": source_loader_parameters_from_sql,
-            "HTTPException": test_prototype_review.SourceLoadWithoutYamlTests.HttpError}
-        exec(compile(ast.Module(body=[node], type_ignores=[]), "api/main.py", "exec"), namespace)
-        result = namespace[node.name]("stg", "existingmixed", None, mode="ohd")
-        self.assertTrue(result["found"])
-        self.assertEqual(result["table_name"], "ExistingMixed")
-        self.assertEqual(result["fields"], "ALL")
-        self.assertEqual(result["fields_source"], "unspecified")
-        self.assertEqual(result["metadata"]["source_id"], "2")
-        self.assertEqual(result["metadata"]["source_table_name"], "/BIC/TABLE")
-        self.assertEqual(calls[0]["project"], "ohd/dbt")
-        self.assertEqual(calls[0]["api_url"], "https://ohd.example/api/v4")
-        self.assertEqual(calls[0]["file_path"], "dbt_greenplum_elt/models_metadata/stg/stg.existingmixed.sql")
-        namespace["_prototype_gitlab_file_content"] = lambda **kw: ('{"relation":{"fields":["ID","SOURCE"],"unique_key":["ID"]}}'
-            if kw["file_path"].endswith(".yml") else sql)
-        restored = namespace[node.name]("stg", "existingmixed", None, mode="ohd")
-        self.assertEqual(restored["fields"], "ID,SOURCE")
-        self.assertEqual(restored["fields_source"], "yaml")
-        self.assertEqual(restored["metadata"]["unique_key"], ["ID"])
-
 class SourceProjectionTests(unittest.TestCase):
     def test_yaml_projection_wins_over_saved_sql(self):
         from api.services.stg_source_loader import source_loader_metadata
@@ -93,42 +50,150 @@ class SourceProjectionTests(unittest.TestCase):
                          ({'fields': 'ID,SOURCE'}, 'sql'))
         self.assertEqual(source_loader_metadata({}), ({'fields': 'ALL'}, 'unspecified'))
 
-    def test_khd_details_restore_yaml_fields_in_both_stg_schemas(self):
+
+class SourceTableDetailsTests(unittest.TestCase):
+    def fixture(self, *, moved=True, entity='DAILY', tables=None, schema='stg'):
         import ast
         import json
+        from contextlib import contextmanager
         from pathlib import Path
         from types import SimpleNamespace
+        from unittest.mock import Mock
         node = next(n for n in ast.parse(Path('api/main.py').read_text()).body
                     if isinstance(n, ast.FunctionDef) and n.name == 'get_admin_prototype_source_table_details')
-        for schema in ['stg', 'dict_stg']:
-            engine = MagicMock()
-            engine.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value.first.return_value = {
-                'entity_id': 6, 'entity_name': 'DAILY'}
-            namespace = {'__package__': 'api', 'Request': object,
-                '_require_authenticated': lambda _: SimpleNamespace(email='user@example.com'),
-                'list_target_tables': lambda *_: [{'table_name': 'Existing', 'fields': 'ID,DEV_ONLY', 'primary_key': 'DEV_ONLY'}],
-                'engine': engine, 'dev_engine': object(), 'text': lambda sql: sql, 'DBT_GITLAB_TOKEN': '',
-                'TABLE_TABLES_META': 'tables_meta', 'TABLE_ENTITIES_META': 'entities_meta',
-                'read_meta_workspace_branch_gp_bundle': lambda **_: {'yaml_content': json.dumps({'fields_list': ['ID','SOURCE'], 'key_attributes': ['ID']}), 'recreate_sql': "SELECT loader(v_fields_list := 'WRONG');"},
-                'yaml': SimpleNamespace(safe_load=json.loads),
-                'HTTPException': test_prototype_review.SourceLoadWithoutYamlTests.HttpError,
-                'MetaWorkspaceObjectNotFoundError': KeyError}
-            namespace.update({key: 'fixture' for key in ['ENTITY_META_GIT_REPO','ENTITY_META_GIT_META_ROOT','META_WORKSPACE_ROOT','PROTOTYPE_ETL_BASE_BRANCH']})
-            exec(compile(ast.Module(body=[node], type_ignores=[]), 'api/main.py', 'exec'), namespace)
-            result = namespace[node.name](schema, 'existing', None)
-            self.assertEqual(result['fields'], 'ID,SOURCE')
-            self.assertEqual(result['fields_source'], 'yaml')
-            self.assertNotIn('DEV_ONLY', result['primary_key'])
-            namespace['list_target_tables'] = lambda *_: []
-            restored = namespace[node.name](schema, 'existing', None)
-            self.assertTrue(restored['found'])
-            self.assertEqual(restored['fields'], 'ID,SOURCE')
-            namespace.update(DBT_GITLAB_TOKEN='dbt-test', DBT_GITLAB_PROJECT='dwh/dbt', DBT_GITLAB_TARGET_BRANCH='main', _parse_gitlab_project=lambda p: p)
-            namespace['read_meta_workspace_branch_gp_bundle'] = lambda **_: {'yaml_content': json.dumps({'key_attributes': ['ID']}), 'recreate_sql': 'SELECT 1; --см. dbt-модель stg.existing'}
-            namespace['_prototype_gitlab_file_content'] = lambda **kw: (json.dumps({'relation': {'source': {'source_filter': 'ID > 0', 'source_schema_name': 'SAPSR3', 'source_table_name': 'SOURCE'}}})
-                if kw['file_path'].endswith('.yml') else "select tech_etl.etl_source_to_greenplum_new(v_fields_list := 'ID,DBT_SOURCE', v_server_id := '2');")
-            from_dbt = namespace[node.name](schema, 'existing', None)
-            self.assertEqual(from_dbt['fields'], 'ID,DBT_SOURCE')
-            self.assertEqual(from_dbt['metadata']['source_filter'], 'ID > 0')
-            self.assertEqual(from_dbt['metadata']['source_table_name'], 'SOURCE')
-            self.assertEqual(from_dbt['metadata']['source_id'], '2')
+        prod, dev = MagicMock(), MagicMock()
+        prod.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value.all.return_value = (
+            [{'entity_id': 6, 'entity_name': entity}] if entity else [])
+        dev.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value.all.return_value = [
+            {'server_id': 29, 'server_name': 'dbt_oracle'}]
+        @contextmanager
+        def source_engine(mode):
+            yield dev
+        namespace = {'__package__': 'api', 'Request': object,
+            '_require_authenticated': lambda _: SimpleNamespace(email='user@example.com'),
+            '_prototype_source_engine': source_engine, 'engine': prod,
+            'list_target_tables': Mock(return_value=tables if tables is not None else [
+                {'table_name': 'Existing', 'fields': 'Id,/BIC/KEY,Value', 'primary_key': 'DEV_ONLY'}]),
+            'DbtEntityLookup': Mock(return_value=lambda name: moved),
+            'source_load_entity_names': lambda value: str(value).split(','),
+            'text': lambda sql: sql, 'DBT_GITLAB_TOKEN': 'khd-dbt-token',
+            'DBT_GITLAB_PROJECT': 'khd/dbt', 'DBT_GITLAB_TARGET_BRANCH': 'release',
+            'TABLE_TABLES_META': 'tables_meta', 'TABLE_ENTITIES_META': 'entities_meta',
+            '_parse_gitlab_project': lambda value: value,
+            'read_meta_workspace_branch_gp_bundle': Mock(return_value={
+                'yaml_content': json.dumps({'fields_list': ['OLD_FIELD'], 'key_attributes': ['ETL_KEY'],
+                    'source_schema_name': 'OLD_SCHEMA', 'source_table_name': 'OLD_SOURCE', 'source_id': 99}),
+                'recreate_sql': "SELECT loader(v_fields_list := 'OLD_FIELD');"}),
+            'yaml': SimpleNamespace(safe_load=lambda value: json.loads(value or '{}')),
+            'ohd_settings': lambda: {'project': 'ohd/dbt', 'token': 'ohd-token', 'api_url': 'https://ohd.example/api/v4', 'ssl_verify': False},
+            'HTTPException': test_prototype_review.SourceLoadWithoutYamlTests.HttpError,
+            'MetaWorkspaceObjectNotFoundError': KeyError,
+            '_prototype_gitlab_file_content': Mock(return_value=json.dumps({'relation': {
+                'schema_name': schema, 'table_name': 'Existing', 'entity': ['DAILY'],
+                'unique_key': ['Id', '/BIC/KEY'], 'fields': 'YAML_OLD_FIELD', 'distributed_by': '\"RN\"',
+                'source': {'source_type': 'jdbc', 'source_server_alias': 'dbt_oracle',
+                    'source_schema_name': 'SAPSR3', 'source_table_name': '/RUSAL/SOURCE',
+                    'source_filter': '\"MANDT\" = \'700\''}}})),
+        }
+        namespace.update({key: 'fixture' for key in ['ENTITY_META_GIT_REPO','ENTITY_META_GIT_META_ROOT','META_WORKSPACE_ROOT','PROTOTYPE_ETL_BASE_BRANCH']})
+        exec(compile(ast.Module(body=[node], type_ignores=[]), 'api/main.py', 'exec'), namespace)
+        return namespace, namespace[node.name], prod, dev
+
+    def test_migrated_khd_uses_only_dbt_settings_and_physical_fields_in_both_schemas(self):
+        for schema in ('stg', 'dict_stg'):
+            with self.subTest(schema=schema):
+                ns, lookup, prod, dev = self.fixture(schema=schema)
+                result = lookup(schema, 'existing', None)
+                self.assertEqual(result['metadata_source'], 'dbt')
+                self.assertEqual(result['fields_source'], 'dev')
+                self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
+                self.assertEqual(result['metadata']['fields'], result['fields'])
+                self.assertEqual(result['metadata']['source_schema_name'], 'SAPSR3')
+                self.assertEqual(result['metadata']['source_table_name'], '/RUSAL/SOURCE')
+                self.assertEqual(result['metadata']['source_filter'], '\"MANDT\" = \'700\'')
+                self.assertEqual(result['metadata']['source_id'], 29)
+                self.assertEqual(result['metadata']['unique_key'], ['Id', '/BIC/KEY'])
+                self.assertEqual(result['metadata']['distribution_field'], 'RN')
+                ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
+                ns['_prototype_gitlab_file_content'].assert_called_once_with(project='khd/dbt', token='khd-dbt-token',
+                    ref='release', file_path=f'dbt_greenplum_elt/models_metadata/{schema}/{schema}.existing.yml')
+
+    def test_legacy_entity_uses_etl_settings_but_fields_from_dev(self):
+        ns, lookup, _, _ = self.fixture(moved=False)
+        result = lookup('stg', 'existing', None)
+        self.assertEqual(result['metadata_source'], 'etl')
+        self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
+        self.assertEqual(result['metadata']['key_attributes'], ['ETL_KEY'])
+        self.assertEqual(result['metadata']['source_schema_name'], 'OLD_SCHEMA')
+        self.assertEqual(result['metadata']['source_id'], 99)
+        ns['_prototype_gitlab_file_content'].assert_not_called()
+        ns['read_meta_workspace_branch_gp_bundle'].assert_called_once()
+
+    def test_ohd_never_reads_khd_metadata_and_uses_ohd_dbt_project(self):
+        for schema in ('stg', 'dict_stg'):
+            ns, lookup, prod, _ = self.fixture(schema=schema)
+            result = lookup(schema, 'existing', None, mode='ohd')
+            self.assertEqual(result['fields_source'], 'dev')
+            self.assertEqual(result['metadata_source'], 'dbt')
+            self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
+            self.assertEqual(result['metadata']['source_id'], 29)
+            prod.connect.assert_not_called()
+            ns['DbtEntityLookup'].assert_not_called()
+            ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
+            ns['_prototype_gitlab_file_content'].assert_called_once_with(project='ohd/dbt', token='ohd-token', ref='main',
+                file_path=f'dbt_greenplum_elt/models_metadata/{schema}/{schema}.existing.yml',
+                api_url='https://ohd.example/api/v4', ssl_verify=False)
+
+    def test_registry_entity_can_identify_migrated_table_missing_from_etl_meta(self):
+        ns, lookup, _, _ = self.fixture(entity=None)
+        result = lookup('stg', 'existing', None)
+        self.assertTrue(result['found'])
+        self.assertEqual(result['entity_name'], 'DAILY')
+        self.assertEqual(result['metadata_source'], 'dbt')
+        ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
+
+    def test_legacy_schedule_cannot_hide_a_migrated_entity_for_the_same_table(self):
+        ns, lookup, prod, _ = self.fixture()
+        prod.connect.return_value.__enter__.return_value.execute.return_value.mappings.return_value.all.return_value = [
+            {'entity_id': 9, 'entity_name': 'LEGACY'}, {'entity_id': 6, 'entity_name': 'DAILY'}]
+        ns['DbtEntityLookup'].return_value = lambda name: name == 'DAILY'
+        result = lookup('stg', 'existing', None)
+        self.assertEqual(result['metadata_source'], 'dbt')
+        self.assertEqual(result['entity_id'], 6)
+        ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
+
+    def test_new_ohd_target_without_registry_stays_available_for_manual_configuration(self):
+        ns, lookup, _, _ = self.fixture(tables=[])
+        ns['_prototype_gitlab_file_content'].return_value = None
+        result = lookup('stg', 'NewTable', None, mode='ohd')
+        self.assertFalse(result['found'])
+        self.assertEqual(result['fields'], 'ALL')
+        self.assertEqual(result['metadata_source'], 'none')
+
+    def test_missing_dev_table_does_not_restore_stale_yaml_projection(self):
+        ns, lookup, _, _ = self.fixture(tables=[])
+        result = lookup('stg', 'Existing', None)
+        self.assertTrue(result['found'])
+        self.assertEqual(result['fields'], 'ALL')
+        self.assertEqual(result['fields_source'], 'unspecified')
+        self.assertEqual(result['metadata']['unique_key'], ['Id', '/BIC/KEY'])
+
+    def test_migrated_missing_registry_or_token_never_falls_back_to_etl(self):
+        for missing in ('registry', 'token', 'wrong_object', 'git_error'):
+            ns, lookup, _, _ = self.fixture()
+            if missing == 'token': ns['DBT_GITLAB_TOKEN'] = ''
+            if missing == 'registry': ns['_prototype_gitlab_file_content'].return_value = None
+            if missing == 'wrong_object': ns['_prototype_gitlab_file_content'].return_value = '{"relation":{"schema_name":"stg","table_name":"Other"}}'
+            if missing == 'git_error': ns['_prototype_gitlab_file_content'].side_effect = ValueError('GitLab недоступен')
+            with self.subTest(missing=missing), self.assertRaises(test_prototype_review.SourceLoadWithoutYamlTests.HttpError) as error:
+                lookup('stg', 'existing', None)
+            self.assertEqual(error.exception.status_code, 400)
+            ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
+
+    def test_exact_physical_spelling_wins_and_system_only_table_is_not_all(self):
+        ns, lookup, _, _ = self.fixture(tables=[
+            {'table_name': 'EXISTING', 'fields': 'Wrong'}, {'table_name': 'Existing', 'fields': 'Right'}])
+        self.assertEqual(lookup('stg', 'Existing', None)['fields'], 'Right')
+        ns['list_target_tables'].return_value = [{'table_name':'Existing','fields':''}]
+        with self.assertRaisesRegex(test_prototype_review.SourceLoadWithoutYamlTests.HttpError, 'нет несистемных полей'):
+            lookup('stg', 'Existing', None)

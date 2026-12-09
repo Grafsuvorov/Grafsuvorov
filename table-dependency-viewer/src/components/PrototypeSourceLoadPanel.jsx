@@ -60,7 +60,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
           autoFields.current = Object.fromEntries(Object.keys(INITIAL).filter((field) => field !== "target_table" && next[field] !== prev[field]).map((field) => [field, next[field]]));
           return next;
         });
-        setLookup({ status: "found", fieldsSource: details.fields_source });
+        setLookup({ status: "found", fieldsSource: details.fields_source, metadataSource: details.metadata_source });
       } catch (e) { if (active) setLookup({ status: "error", message: e.message }); }
       finally { if (active) { setDetailsLoading(false); callbacks.current.onLookupBusy?.(false); } }
     }, 400);
@@ -95,7 +95,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     <div className="prototype-step-grid">
       <label className="prototype-step-field"><span className="slow-select-label">Схема target</span><select className="slow-entity-select" value={form.target_schema} onChange={(e) => change("target_schema", e.target.value)}><option>stg</option><option>dict_stg</option></select></label>
       <label className="prototype-step-field"><span className="slow-select-label">Таблица target</span><input className="slow-entity-select" list={`source-tables-${rowId}`} value={form.target_table} onChange={(e) => change("target_table", e.target.value)} placeholder="Новая или существующая таблица" /><datalist id={`source-tables-${rowId}`}>{tables.map((t) => <option key={t.table_name} value={t.table_name} />)}</datalist>
-        <span className="muted">{lookup?.status === "loading" ? "Проверяем target и подставляем параметры…" : lookup?.status === "found" ? `Параметры подставлены из метаданных. Поля: ${lookup.fieldsSource === "yaml" ? "YAML" : lookup.fieldsSource === "sql" ? "SQL загрузки (в YAML списка нет)" : "список не сохранён, ALL"}.` : lookup?.status === "new" ? "Таблица не найдена в DEV — будет создана новая." : "Введите имя или выберите существующую таблицу из подсказок."}</span>
+        <span className="muted">{lookup?.status === "loading" ? "Проверяем target и подставляем параметры…" : lookup?.status === "found" ? `Параметры: ${lookup.metadataSource === "dbt" ? "dbt YAML" : lookup.metadataSource === "etl" ? "ETL YAML" : "сохранённые настройки не найдены"}. Поля: ${lookup.fieldsSource === "dev" ? "таблица в DEV, без системных колонок" : "таблицы в DEV нет, ALL"}.` : lookup?.status === "new" ? "Таблица не найдена в DEV — будет создана новая." : "Введите имя или выберите существующую таблицу из подсказок."}</span>
         {lookup?.status === "error" && <span className="page-error">Не удалось проверить target: {lookup.message}</span>}
       </label>
       {input("source_schema", "Схема источника", "SAPSR3")}

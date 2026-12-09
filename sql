@@ -1,50 +1,5 @@
-Проект
-
-ОХД - Общее Хранилище Данных (Данные партнеров)
-User avatar
-Тип карточки
-
-Task⁠
-T
-Приоритет
-
-Normal⁠
-N
-Состояние
-
-Проверка / Тест
-П
-Исполнитель
-
-Khaustova Mariya
-User avatar
-Команда (Подсистема)
-
-SA (System Analytics)⁠
-S
-Оценка (чел./час.)
-
-8
-Срок
-2 дек. 2026
-Затраченное время
-
-?
-Направление
-
-Финансы
-Ф
-Дашборд КХД/Направление
-
-FI-0100 Дебиторская и кредиторская задолженность
-Дата релиза
-Нет: дата релиза
-Экономия за счет ИИ
-
-?
-Доски
-
-КХД
-
-
-Стори и таски Финансов
+Failed to load resource: the server responded with a status of 400 (Bad Request)
+:15312/api/admin/prototype-review/parent-issue/SDS-558?mode=ohd:1  Failed to load resource: the server responded with a status of 400 (Bad Request)
+:15312/api/admin/prototype-review/parent-issue/SDS-558?mode=ohd:1  Failed to load resource: the server responded with a status of 400 (Bad Request)
+:15312/api/admin/prototype-review/parent-issue/SDS-558?mode=ohd:1  Failed to load resource: the server responded with a status of 400 (Bad Request)
+[NEW] Explain Console errors by using Copilot in Edge: click  to explain an error Learn more

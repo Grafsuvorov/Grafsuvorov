@@ -43,6 +43,7 @@ class PrototypeIssueDeliveryDependencies:
     entity_on_dbt: Callable[[str], bool] | None = None
     source_server: Callable[..., dict] | None = None
     existing_etl_scripts: Callable[[str], dict] | None = None
+    # Keep accepting older dependency builders; existing dbt objects are now updated too.
     etl_object_exists: Callable[..., bool] | None = None
 
 
@@ -68,14 +69,6 @@ def deliver_prototype_issue(
     if raw_issue_id:
         issue_id = str(issue_result.get("issue_id") or "").strip().upper()
         branch_name = f"feature/{issue_id}"
-
-        def existing_dbt_etl_object(entity, schema, table):
-            if not callable(dependencies.etl_object_exists):
-                raise ValueError("Не настроена проверка существующих ETL-объектов для сущностей на dbt")
-            return dependencies.etl_object_exists(
-                entity_name=entity, schema_name=schema, table_name=table,
-                branch_name=branch_name, author=author,
-            )
 
         active_targets = {
             str(item.get("target_fqn") or "").strip().lower()
@@ -135,8 +128,6 @@ def deliver_prototype_issue(
                 moved = {name: bool(dependencies.entity_on_dbt(name)) if callable(dependencies.entity_on_dbt) else False for name in entity_yamls}
                 if any(moved.values()):
                     for name, content in entity_yamls.items():
-                        if moved[name] and existing_dbt_etl_object(name, schema_name, table_name):
-                            continue
                         directory = dependencies.yaml_repo_path(name, schema_name, table_name).rsplit("/", 1)[0]
                         scripts = placeholder_scripts(physical_schema, physical_table) if moved[name] else dependencies.collect_target_sql(target_fqn, [f for f in bundle.get("files") or [] if f.get("path") in set(item.get("paths") or [item.get("path")])])
                         if not moved[name]:
@@ -253,15 +244,6 @@ def deliver_prototype_issue(
                     if dependencies.prepare_source_load is None:
                         raise ValueError("Не настроено определение идентификаторов сущностей загрузки")
                     yaml_contents = dependencies.prepare_source_load(source_load=source_load, author=author)
-                    # Check each entity independently: a table may already be
-                    # registered in one schedule but be new to another.
-                    yaml_contents = {
-                        name: content for name, content in yaml_contents.items()
-                        if not (callable(dependencies.entity_on_dbt) and dependencies.entity_on_dbt(name)
-                                and existing_dbt_etl_object(name, schema_name, table_name))
-                    }
-                    if not yaml_contents:
-                        continue
                     all_changed = []
                     for group_name, group_yaml, scripts, replicas in source_delivery_groups(
                         source_load, yaml_contents, dependencies.yaml_repo_path, dependencies.entity_on_dbt):

@@ -22,7 +22,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
             with self.subTest(schema=schema, table=table):
                 scripts = placeholder_scripts(schema, table)
                 self.assertEqual(len(scripts), 3)
-                self.assertTrue(all(sql == f'SELECT 2; --см. dbt-модель {model}\n'
+                self.assertTrue(all(sql == f'SELECT \'dbt\' AS dbt; --см. dbt-модель {model}\n'
                                     for sql in scripts.values()))
 
     def test_flag_lookup_supports_names_or_ids_and_is_cached_per_request(self):
@@ -49,7 +49,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         yamls = {name: f'entity_name: {name}\ntable_id: {i}\ntable_schema: dict_stg\ntable_name: TR2_/RUSAL/LFA1_HIST\n' for i, name in enumerate(('MOVED', 'LEGACY'), 10)}
         groups = source_delivery_groups(load, yamls, lambda e,s,t: f'meta/{e}/{s}/target/meta_data_file.yaml', lambda n: n == 'MOVED')
         self.assertEqual(len(groups), 2)
-        self.assertTrue(all(v.startswith('SELECT 2; --см. dbt-модель ') for v in groups[0][2].values()))
+        self.assertTrue(all(v.startswith('SELECT \'dbt\' AS dbt; --см. dbt-модель ') for v in groups[0][2].values()))
         self.assertEqual(groups[1][2]['recreate_sql'], 'select actual_loader();')
         self.assertIn('meta/MOVED/dict_stg/target/sql_query_insert_init.sql', groups[0][1])
         self.assertIn('meta/LEGACY/dict_stg/target/sql_query_insert_init.sql', groups[1][1])
@@ -74,7 +74,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertEqual(len(saved), 4)
         self.assertIn('table_name: "SAP_Mixed"', saved[0]['content'])
         self.assertIn('entity_name: "MOVED"', saved[0]['content'])
-        self.assertTrue(all(row['content'].startswith('SELECT 2; --см. dbt-модель stg_s_sap_mixed') for row in saved[1:]))
+        self.assertTrue(all(row['content'].startswith('SELECT \'dbt\' AS dbt; --см. dbt-модель stg_s_sap_mixed') for row in saved[1:]))
         self.assertEqual({row['file_path'].split('/')[-1] for row in saved[1:]},
                          {'sql_query_recreate_init.sql', 'sql_query_insert_init.sql', 'sql_query_truncate.sql'})
 
@@ -97,7 +97,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
         self.assertIsNone(result['meta_error'])
         self.assertEqual(len(saved), 2)
         for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
-            self.assertTrue(saved[0][kind].startswith('SELECT 2; --см. dbt-модель '))
+            self.assertTrue(saved[0][kind].startswith('SELECT \'dbt\' AS dbt; --см. dbt-модель '))
             self.assertEqual(saved[1][kind], load[kind])
         self.assertEqual(published[0]['review_items'][0]['source_load_sql'], load['recreate_sql'])
         self.assertIn('source_type: jdbc', build_registry_yaml(published[0]['review_items'][0]))
@@ -111,7 +111,7 @@ class DbtEntityMigrationTests(unittest.TestCase):
             create_prototype_review_issue(payload, None, dependencies=deps)
         create.assert_not_called()
 
-    def test_existing_dbt_review_table_is_updated_only_in_dbt(self):
+    def test_new_and_existing_dbt_review_tables_get_etl_placeholders_and_real_dbt_sql(self):
         for is_new in (True, False):
             for exists in (True, False):
                 with self.subTest(is_new=is_new, exists=exists):
@@ -128,15 +128,16 @@ class DbtEntityMigrationTests(unittest.TestCase):
                         review_items=[item], bundle={'files': files}, user=SimpleNamespace(email='tester'),
                         dependencies=PrototypeIssueDeliveryDependencies(**params))
                     self.assertIsNone(result['meta_error'])
-                    self.assertEqual(save.call_count, 0 if exists else 4)
-                    self.assertEqual(mr.call_count, 0 if exists else 1)
-                    self.assertEqual(result['meta_branch'], None if exists else 'feature/DWH-123')
-                    check.assert_called_once_with(entity_name='MOVED', schema_name='dm', table_name='table',
-                        branch_name='feature/DWH-123', author='tester')
+                    self.assertEqual(save.call_count, 4)
+                    self.assertEqual(mr.call_count, 1)
+                    self.assertEqual(result['meta_branch'], 'feature/DWH-123')
+                    check.assert_not_called()
+                    self.assertTrue(all(call.kwargs['content'].startswith("SELECT 'dbt' AS dbt;")
+                                        for call in save.call_args_list[1:]))
                     self.assertEqual(publish.call_args.kwargs['changed_files'], files)
                     self.assertEqual(publish.call_args.kwargs['review_items'], [item])
 
-    def test_source_etl_existing_dbt_entities_are_skipped_independently(self):
+    def test_source_etl_updates_existing_and_new_dbt_entities_without_changing_legacy_sql(self):
         for entities in (['EXISTING'], ['EXISTING', 'NEW'], ['EXISTING', 'LEGACY']):
             with self.subTest(entities=entities):
                 save, publish, mr = Mock(return_value={}), Mock(return_value={}), Mock(return_value={})
@@ -156,19 +157,18 @@ class DbtEntityMigrationTests(unittest.TestCase):
                     review_items=[], bundle={'files': []}, source_load=[load], user=SimpleNamespace(email='tester'),
                     dependencies=PrototypeIssueDeliveryDependencies(**params))
                 self.assertIsNone(result['meta_error'])
-                self.assertEqual(save.call_count, len(entities) - 1)
+                self.assertEqual(save.call_count, len(entities))
                 for call in save.call_args_list:
                     values = call.kwargs
-                    self.assertNotEqual(values['entity_name'], 'EXISTING')
                     for kind in ('recreate_sql', 'insert_sql', 'truncate_sql'):
                         self.assertEqual(values[kind], load[kind] if values['entity_name'] == 'LEGACY'
-                            else 'SELECT 2; --см. dbt-модель dict_stg_s_mixed\n')
+                            else 'SELECT \'dbt\' AS dbt; --см. dbt-модель dict_stg_s_mixed\n')
                 published_item = publish.call_args.kwargs['review_items'][0]
                 self.assertEqual(published_item['entity_names'], entities)
                 self.assertEqual(published_item['source_load_sql'], load['recreate_sql'])
-                self.assertEqual(mr.call_count, int(len(entities) > 1))
+                self.assertEqual(mr.call_count, 1)
 
-    def test_existing_primary_entity_does_not_skip_new_replica(self):
+    def test_existing_primary_entity_and_new_replica_both_get_placeholders(self):
         save, publish = Mock(return_value={}), Mock(return_value={})
         params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
         params.update(save_file=save, publish_dbt=publish, create_meta_mr=lambda **kw: {},
@@ -180,23 +180,65 @@ class DbtEntityMigrationTests(unittest.TestCase):
             review_items=[item], bundle={'files': []}, user=SimpleNamespace(email='tester'),
             dependencies=PrototypeIssueDeliveryDependencies(**params))
         self.assertIsNone(result['meta_error'])
-        self.assertEqual(save.call_count, 4)
-        self.assertTrue(all(call.kwargs['file_path'].startswith('meta/NEW/') for call in save.call_args_list))
-        self.assertTrue(all(call.kwargs['content'] == 'SELECT 2; --см. dbt-модель dm_s_table\n'
-                            for call in save.call_args_list[1:]))
+        self.assertEqual(save.call_count, 8)
+        self.assertEqual({call.kwargs['file_path'].split('/')[1] for call in save.call_args_list}, {'EXISTING', 'NEW'})
+        self.assertTrue(all(call.kwargs['content'] == "SELECT 'dbt' AS dbt; --см. dbt-модель dm_s_table\n"
+                            for call in save.call_args_list if call.kwargs['file_path'].endswith('.sql')))
         self.assertEqual(publish.call_args.kwargs['review_items'], [item])
 
-    def test_failed_etl_existence_check_never_overwrites_existing_scripts(self):
-        save = Mock()
+    def test_placeholder_cleanup_does_not_require_an_existence_lookup(self):
+        save = Mock(return_value={})
         params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
-        params.update(save_file=save, publish_dbt=lambda **kw: {}, entity_on_dbt=lambda name: True,
+        params.update(save_file=save, publish_dbt=lambda **kw: {}, create_meta_mr=lambda **kw: {},
+            entity_on_dbt=lambda name: True, yaml_repo_path=lambda e,s,t: f'meta/{e}/{s}/{t}/meta_data_file.yaml',
             etl_object_exists=Mock(side_effect=RuntimeError('Git unavailable')))
         result = deliver_prototype_issue(issue_result={'issue_id': 'DWH-123', 'raw': {'id': '2-123'}},
             review_items=[dict(target_fqn='dm.table', entity_name='MOVED', yaml_content='table_id: 1')],
             bundle={'files': []}, user=SimpleNamespace(email='tester'),
             dependencies=PrototypeIssueDeliveryDependencies(**params))
-        self.assertIn('Git unavailable', result['meta_error'])
-        save.assert_not_called()
+        self.assertIsNone(result['meta_error'])
+        self.assertEqual(save.call_count, 4)
+        params['etl_object_exists'].assert_not_called()
+
+    def test_existing_sql_is_replaced_and_yaml_identity_and_other_objects_survive(self):
+        import sqlite3
+        from contextlib import closing
+        directory = 'meta/MOVED/dm/table'
+        yaml = 'table_id: 51\nentity_id: 2\ndepends_on:\n  dict_raw_ext:\n    - TABLE_READ\n'
+        stored = {directory + '/meta_data_file.yaml': yaml,
+            directory + '/sql_query_recreate_init.sql': 'CREATE TABLE dm.table (id int);',
+            directory + '/sql_query_insert_init.sql': 'INSERT INTO dm.table VALUES (1);',
+            directory + '/sql_query_truncate.sql': 'TRUNCATE TABLE dm.table;',
+            'meta/OTHER/dm/untouched.sql': 'SELECT original_business_logic();'}
+        def save(**kwargs):
+            path = kwargs['file_path']
+            stored[path] = kwargs['content']
+            return {'branch_name': kwargs['branch_name'], 'changed_files': [path]}
+        publish = Mock(return_value={})
+        params = {f.name: None for f in fields(PrototypeIssueDeliveryDependencies)}
+        params.update(save_file=save, publish_dbt=publish, create_meta_mr=lambda **kw: {},
+            entity_on_dbt=lambda name: True, etl_object_exists=lambda **kw: True,
+            yaml_repo_path=lambda e,s,t: f'meta/{e}/{s}/{t}/meta_data_file.yaml')
+        item = dict(target_fqn='dm.table', entity_name='MOVED', yaml_content=yaml, is_new=False)
+        original_sql = [{'path':'dm/table.sql','sql':'INSERT INTO dm.table SELECT 42;'}]
+        result = deliver_prototype_issue(issue_result={'issue_id':'DWH-123','raw':{'id':'2-123'}},
+            review_items=[item], bundle={'files':original_sql}, user=SimpleNamespace(email='tester'),
+            dependencies=PrototypeIssueDeliveryDependencies(**params))
+        self.assertIsNone(result['meta_error'])
+        self.assertEqual(len(stored), 5)
+        self.assertEqual(stored['meta/OTHER/dm/untouched.sql'], 'SELECT original_business_logic();')
+        saved_yaml = stored[directory + '/meta_data_file.yaml']
+        self.assertIn('table_id: 51', saved_yaml)
+        self.assertIn('entity_id: 2', saved_yaml)
+        self.assertIn('dict_raw_ext:\n    - TABLE_READ', saved_yaml)
+        with closing(sqlite3.connect(':memory:')) as conn:
+            for filename in ('sql_query_recreate_init.sql', 'sql_query_insert_init.sql', 'sql_query_truncate.sql'):
+                sql = stored[directory + '/' + filename]
+                self.assertEqual(sql, "SELECT 'dbt' AS dbt; --см. dbt-модель dm_s_table\n")
+                cursor = conn.execute(sql)
+                self.assertEqual(cursor.fetchone(), ('dbt',))
+                self.assertEqual(cursor.description[0][0], 'dbt')
+        self.assertEqual(publish.call_args.kwargs['changed_files'], original_sql)
 
     def test_etl_existence_uses_task_branch_and_only_missing_object_means_new(self):
         import ast

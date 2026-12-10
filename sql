@@ -1,13 +1,45 @@
-SQL Error [80] [07000]: Code: 80. DB::Exception: Query from view dm_view.dq_sd0522 returned Nullable column having not Nullable type in structure. If query from view has JOIN, it may be cause by different values of 'join_use_nulls' setting. You may explicitly specify 'join_use_nulls' in 'CREATE VIEW' query to avoid this error. (INCORRECT_QUERY) (version 24.3.3.102 (official build))
-, server ClickHouseNode(addr=http:10.66.229.219/<unresolved>:443, db=dm)@-1995466266
+WITH last_check_dttm AS (
+    SELECT error_code, model_name, argMax(start_dttm, start_dttm) AS check_dttm
+    FROM dm_view.check_result
+    WHERE error_code = 'dq_sd0522'
+    GROUP BY error_code, model_name
+)
+SELECT
+    toTypeName(d.error_code) AS t_error_code,
+    toTypeName(d.check_dttm) AS t_check_dttm
+FROM dm_view.check_result_detail AS d
+INNER JOIN last_check_dttm AS ls
+    ON (ls.error_code = d.error_code) AND (ls.check_dttm = d.check_dttm) AND (ls.model_name = d.model_name)
+WHERE d.error_code = 'dq_sd0522'
+LIMIT 1;
 
-  SQL Error [80] [07000]: Code: 80. DB::Exception: Query from view dm_view.dq_sd0522 returned Nullable column having not Nullable type in structure. If query from view has JOIN, it may be cause by different values of 'join_use_nulls' setting. You may explicitly specify 'join_use_nulls' in 'CREATE VIEW' query to avoid this error. (INCORRECT_QUERY) (version 24.3.3.102 (official build))
-, server ClickHouseNode(addr=http:10.66.229.219/<unresolved>:443, db=dm)@-1995466266
+Если t_error_code окажется Nullable(String), причина найдена.
 
-check_result	start_dttm	DateTime
-check_result	model_name	String
-check_result	error_code	Nullable(String)
-check_result_detail	check_dttm	DateTime
-check_result_detail	start_dttm	Nullable(DateTime)
-check_result_detail	model_name	String
-check_result_detail	error_code	String
+Исправление
+
+Нужно сделать ключ в CTE не-Nullable. Заменить блок CTE в модели dbt на такой (отфильтровано по error_code = 'dq_sd0522', так что NULL там быть не может, assumeNotNull безопасен):
+
+sql
+WITH last_check_dttm AS (
+    SELECT
+        assumeNotNull(error_code) AS error_code_nn,
+        model_name,
+        argMax(start_dttm, start_dttm) AS check_dttm
+    FROM dm_view.check_result
+    WHERE error_code = 'dq_sd0522'
+    GROUP BY error_code_nn, model_name
+)
+
+И условие соединения:
+
+sql
+INNER JOIN last_check_dttm AS ls
+    ON (ls.error_code_nn = d.error_code) AND (ls.check_dttm = d.check_dttm) AND (ls.model_name = d.model_name)
+
+Остальное не меняется. Вью пересоздаёт dbt, не меняйте её вручную в базе, а потом выполните dbt run -s dq_sd0522 (имя модели у вас может отличаться). Структуру вью ClickHouse запоминает при создании, поэтому после правки она должна пересоздаться заново.
+
+Другой вариант, если не хотите трогать запрос: перегенерировать вью с явным типом Nullable(String) для error_code. Но тогда изменится тип колонки для потребителей вью, лучше не надо.
+
+Если ошибка останется
+
+Тогда виновата другая колонка. Заранее найти её можно так: возьмите тело вью (всё после AS) и выполните DESCRIBE TABLE (<тело вью>). ClickHouse покажет реальные типы всех колонок, а сравнить их с объявленными в CREATE VIEW можно глазами. Пришлите, какие колонки отличаются, и я подскажу правку.

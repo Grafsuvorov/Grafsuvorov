@@ -1,45 +1,23 @@
-WITH last_check_dttm AS (
-    SELECT error_code, model_name, argMax(start_dttm, start_dttm) AS check_dttm
-    FROM dm_view.check_result
-    WHERE error_code = 'dq_sd0522'
-    GROUP BY error_code, model_name
-)
-SELECT
-    toTypeName(d.error_code) AS t_error_code,
-    toTypeName(d.check_dttm) AS t_check_dttm
-FROM dm_view.check_result_detail AS d
-INNER JOIN last_check_dttm AS ls
-    ON (ls.error_code = d.error_code) AND (ls.check_dttm = d.check_dttm) AND (ls.model_name = d.model_name)
-WHERE d.error_code = 'dq_sd0522'
-LIMIT 1;
+toDate(JSONExtractString(d.check_result, 'dt_report')) AS dt_report
 
-Если t_error_code окажется Nullable(String), причина найдена.
+Если колонка check_result в таблице check_result_detail имеет тип Nullable(String), результат вычисления становится Nullable(Date), а во вью объявлен Date. Это пока гипотеза, проверьте её двумя запросами.
 
-Исправление
-
-Нужно сделать ключ в CTE не-Nullable. Заменить блок CTE в модели dbt на такой (отфильтровано по error_code = 'dq_sd0522', так что NULL там быть не может, assumeNotNull безопасен):
+1. Тип колонки check_result и таблицы dq_error:
 
 sql
-WITH last_check_dttm AS (
-    SELECT
-        assumeNotNull(error_code) AS error_code_nn,
-        model_name,
-        argMax(start_dttm, start_dttm) AS check_dttm
-    FROM dm_view.check_result
-    WHERE error_code = 'dq_sd0522'
-    GROUP BY error_code_nn, model_name
-)
+SELECT table, name, type
+FROM system.columns
+WHERE database = 'dm_view'
+  AND table IN ('check_result_detail', 'dq_error')
+ORDER BY table, name;
 
-И условие соединения:
+Нас интересует строка check_result_detail / check_result. Если там Nullable(String), причина найдена.
 
-sql
-INNER JOIN last_check_dttm AS ls
-    ON (ls.error_code_nn = d.error_code) AND (ls.check_dttm = d.check_dttm) AND (ls.model_name = d.model_name)
+2. Реальные типы всех колонок запроса. Возьмите из определения вью весь текст после AS (от WITH last_check_dttm AS до WHERE d.error_code = 'dq_sd0522'), поставьте перед ним DESCRIBE TABLE ( и закройте скобкой ). Данные запрос не читает, выполняется мгновенно и покажет типы так, как их видит ClickHouse. Пришлите строки для error_code, dt_report, dttm_inserted, dttm_updated, job_name и deleted_flag (можно вывод целиком).
 
-Остальное не меняется. Вью пересоздаёт dbt, не меняйте её вручную в базе, а потом выполните dbt run -s dq_sd0522 (имя модели у вас может отличаться). Структуру вью ClickHouse запоминает при создании, поэтому после правки она должна пересоздаться заново.
+Любая из этих колонок, у которой тип окажется Nullable(...), и есть виновник. Исправление зависит от результата:
 
-Другой вариант, если не хотите трогать запрос: перегенерировать вью с явным типом Nullable(String) для error_code. Но тогда изменится тип колонки для потребителей вью, лучше не надо.
+Если дело в check_result, можно привести к не-Nullable в самой модели dbt, например toDate(JSONExtractString(assumeNotNull(d.check_result), 'dt_report')), и пересоздать вью (dbt run -s dq_sd0522).
+Если нужно сохранить Nullable, пересоздание вью в dbt само обновит структуру: тип колонки в вью выводится ClickHouse при создании.
 
-Если ошибка останется
-
-Тогда виновата другая колонка. Заранее найти её можно так: возьмите тело вью (всё после AS) и выполните DESCRIBE TABLE (<тело вью>). ClickHouse покажет реальные типы всех колонок, а сравнить их с объявленными в CREATE VIEW можно глазами. Пришлите, какие колонки отличаются, и я подскажу правку.
+Заодно скажите, как вы запускали запрос с SETTINGS join_use_nulls: сразу после LIMIT 10 в самом конце? Если настройку поставили в другом месте, тест мог не сработать.

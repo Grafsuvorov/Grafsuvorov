@@ -208,6 +208,10 @@ export default function App() {
         navigate("/onboarding");
         return;
       }
+      if (target === "/support" || target === "/key-changes") {
+        navigate(target);
+        return;
+      }
       if (target === "/admin/users") {
         navigate("/admin/users");
         return;

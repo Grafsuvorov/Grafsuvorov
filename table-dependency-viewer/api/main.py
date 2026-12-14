@@ -15103,3 +15103,121 @@ app.include_router(feedback_router)
 app.include_router(admin_ops_router)
 app.include_router(prototype_review_router)
 app.include_router(router)
+
+
+# DEV-only allowlisted support edits; never use runtime's production fallback.
+from .routers.support import build_support_router
+
+
+def _support_dev_engine():
+    if not DEV_DATABASE_URL:
+        raise HTTPException(503, "Для поддержки настройте отдельное подключение DEV_DATABASE_URL")
+    return dev_engine
+
+
+app.include_router(build_support_router(get_current_user_from_request, _support_dev_engine))
+
+
+from .routers.key_changes import build_key_change_router
+from .services.key_changes import KeyChanges
+
+
+def _key_change_context(mode, schema, table):
+    from .services.prototype_review_dbt import dbt_registry_path, dbt_duplicates_path
+    from .services.prototype_review import _normalize_bool
+    repositories, files, old_keys = {}, [], {}
+    metas = []
+    moved = mode == 'ohd'
+    if mode == 'khd':
+        with engine.connect() as conn:
+            metas = [dict(row) for row in conn.execute(text(f'''
+                SELECT DISTINCT e.entity_name FROM {TABLE_TABLES_META} t
+                JOIN {TABLE_ENTITIES_META} e ON e.entity_id=t.entity_id
+                WHERE lower(t.table_schema)=lower(:schema) AND lower(t.table_name)=lower(:table)
+            '''), {'schema':schema,'table':table}).mappings().all()]
+        lookup = DbtEntityLookup(engine)
+        moved = any(lookup(row['entity_name']) for row in metas)
+        dbt = dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
+            api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch=DBT_GITLAB_TARGET_BRANCH or 'main')
+    else:
+        settings=ohd_settings()
+        dbt=dict(project=settings['project'],token=settings['token'],api_url=settings['api_url'],
+                 ssl_verify=settings['ssl_verify'],target_branch='main')
+    if moved and (not dbt['token'] or not dbt['project']):
+        raise ValueError('Не настроен GitLab dbt выбранного контура')
+    if dbt['token'] and dbt['project']:
+        options={k:dbt[k] for k in ('project','token','api_url','ssl_verify')}
+        path=dbt_registry_path(schema,table)
+        content=_prototype_gitlab_file_content(file_path=path,ref=dbt['target_branch'],**options)
+        if content is not None:
+            registry=yaml.safe_load(content) or {}
+            relation=registry.get('relation') or {}
+            if str(relation.get('schema_name') or '').casefold()!=schema.casefold() or str(relation.get('table_name') or '').casefold()!=table.casefold():
+                raise ValueError('Имя объекта в dbt registry не совпадает с выбранной таблицей')
+            if mode=='khd':
+                names=relation.get('entity') or []
+                if isinstance(names,str):names=source_load_entity_names(names)
+                if not metas:metas=[{'entity_name':name} for name in names]
+                moved=moved or any(lookup(name) for name in names)
+            repositories['dbt']=dbt
+            old_keys['dbt']=relation.get('unique_key') or []
+            files.append(dict(repository='dbt',path=path,before=content,kind='dbt'))
+            dq_path=dbt_duplicates_path(schema,table)
+            files.append(dict(repository='dbt',path=dq_path,kind='dq',before=_prototype_gitlab_file_content(file_path=dq_path,ref=dbt['target_branch'],**options)))
+        elif moved:
+            raise ValueError('Не найден dbt registry выбранной таблицы')
+    if mode=='khd':
+        etl=dict(project=_parse_gitlab_project(GITLAB_PROJECT),token=GITLAB_TOKEN,api_url=GITLAB_API_URL,
+                 ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),base_branch=PROTOTYPE_ETL_BASE_BRANCH,target_branch=PROTOTYPE_ETL_TARGET_BRANCH)
+        legacy_metas=[meta for meta in metas if not lookup(meta['entity_name'])]
+        if legacy_metas or not moved:
+            if not legacy_metas or not etl['token'] or not etl['project']:
+                raise ValueError('Не найдена сущность ETL или не настроен доступ к её GitLab')
+            repositories['etl']=etl
+            options={k:etl[k] for k in ('project','token','api_url','ssl_verify')}
+            for meta in legacy_metas:
+                path=_prototype_review_yaml_repo_path(meta['entity_name'],schema,table)
+                content=_prototype_gitlab_file_content(file_path=path,ref=etl['base_branch'],**options)
+                if content is None:raise ValueError('Не найден ETL YAML: '+path)
+                data=yaml.safe_load(content) or {}
+                if str(data.get('table_name') or '').casefold()!=table.casefold() or str(data.get('table_schema') or '').casefold()!=schema.casefold():
+                    raise ValueError('Имя объекта в ETL YAML не совпадает с таблицей')
+                old_keys['etl/'+meta['entity_name']]=data.get('key_attributes') or []
+                files.append(dict(repository='etl',path=path,before=content,kind='etl'))
+    if not files:raise ValueError('Metadata выбранной таблицы не найдены')
+    return dict(repositories=repositories,files=files,old_keys=old_keys)
+
+
+def _key_change_issue(user, plan):
+    deps=_prototype_issue_workflow_dependencies()
+    options=dict(base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
+        token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
+        ssl_verify=deps.youtrack_ssl_verify,summary=f"Изменить ключ {plan['schema']}.{plan['table']}",
+        description=f"Автор: {user.email}\nПричина: {plan['reason']}\nСтарые ключи: {json.dumps(plan['old_keys'],ensure_ascii=False)}\nНовый ключ: {', '.join(plan['keys'])}\nПроверены дубли и NULL в DEV. Изменяются metadata и DQ, без ALTER TABLE.",
+        direction=plan['direction'],direction_field_name=deps.direction_field_name,
+        business_key_changed=True,business_key_changed_field_name=deps.business_key_changed_field_name,
+        default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
+        card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
+        assignee_query=user.email,assignee_fallback_query=deps.assignee_query)
+    if plan['mode']=='ohd':
+        settings=ohd_settings()
+        options.update(project_id=settings['youtrack_project_id'],project=settings['youtrack_project'],
+            token=settings['youtrack_token'],queue=settings['youtrack_queue'],direction_field_name=settings['direction_field'],
+            estimate_field_name='Оценка (чел./час.)',card_type_field_name='Тип карточки',card_type_value='Task',
+            custom_fields_override=OHD_YOUTRACK_FIELDS,custom_fields_project_id=OHD_VERIFIED_PROJECT_ID,
+            required_custom_fields=('Оценка (чел./час.)',settings['direction_field'],'Тип карточки'))
+    issue=create_ytrack_issue(**options)
+    return {**issue,'link':_build_ytrack_link(issue.get('issue_id'))}
+
+
+def _key_change_comment(plan, issue, result):
+    token=ohd_settings()['youtrack_token'] if plan['mode']=='ohd' else YOUTRACK_TOKEN
+    add_ytrack_issue_comment(base_url=YOUTRACK_URL,token=token,issue_id=issue['issue_id'],ssl_verify=YOUTRACK_SSL_VERIFY,
+        text='Изменение ключа: MR готовы к проверке.\n'+'\n'.join(m['mr_url'] for m in result['merge_requests'] if m.get('mr_url')))
+
+
+def _key_change_service():
+    return KeyChanges(_support_dev_engine(),_prototype_source_engine,_key_change_context,_key_change_issue,_key_change_comment)
+
+
+app.include_router(build_key_change_router(_require_authenticated,_key_change_service))

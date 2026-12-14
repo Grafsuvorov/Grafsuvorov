@@ -1,0 +1,5 @@
+fastapi
+sqlalchemy
+pyyaml
+python-dotenv
+httpx

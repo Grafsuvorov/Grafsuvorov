@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { accountApi } from "../api/account.js";
 
 const ROLE_LABELS = {
+  support: "Поддержка",
   analyst: "Аналитик",
   engineer: "Инженер",
   admin: "Админ",

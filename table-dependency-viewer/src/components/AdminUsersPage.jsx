@@ -3,12 +3,14 @@ import { formatRuDateTime } from "../utils/datetime.js";
 import { adminApi } from "../api/admin.js";
 
 const ROLE_OPTIONS = [
+  { value: "support", label: "Поддержка" },
   { value: "analyst", label: "Аналитик" },
   { value: "engineer", label: "Инженер" },
   { value: "admin", label: "Админ" },
 ];
 
 const ROLE_LABELS = {
+  support: "Поддержка",
   analyst: "Аналитик",
   engineer: "Инженер",
   admin: "Админ",

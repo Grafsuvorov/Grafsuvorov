@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { adminApi } from "../api/admin.js";
 import { apiClient } from "../api/client.js";
@@ -670,6 +671,7 @@ export default function AdminPrototypeReviewPage() {
 
       {!isOhd && <BusinessDqPanel />}
 
+      <p className="muted">Нужно поменять только ключ? <Link to="/key-changes">Изменить ключ без SQL diff</Link></p>
       <PrototypeSourceLoadPanel ref={sourcePanelRef} key={reviewMode} mode={reviewMode} onSourceLoadsChange={setSourceBatch}
         hasDiff={Boolean(mrInput.trim())} disabled={loading || creatingIssue}
         onTaskDefaults={(name, value) => setForm((prev) => ({ ...prev, [name]: value }))}

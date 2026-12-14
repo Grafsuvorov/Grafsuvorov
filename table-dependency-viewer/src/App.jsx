@@ -37,6 +37,8 @@ const AdminArchitecturePage = lazy(() => import("./components/AdminArchitectureP
 const AdminArchitectureBlockPage = lazy(() => import("./components/AdminArchitectureBlockPage.jsx"));
 const AdminFeedbackPage = lazy(() => import("./components/AdminFeedbackPage.jsx"));
 const AdminFeedbackInboxPage = lazy(() => import("./components/AdminFeedbackInboxPage.jsx"));
+const SupportPage = lazy(() => import("./components/SupportPage.jsx"));
+const KeyChangePage = lazy(() => import("./components/KeyChangePage.jsx"));
 const AdminPrototypeReviewPage = lazy(() => import("./components/AdminPrototypeReviewPage.jsx"));
 const AccountPage = lazy(() => import("./components/AccountPage.jsx"));
 const ReleasesPage = lazy(() => import("./components/ReleasesPage.jsx"));
@@ -491,6 +493,9 @@ export default function App() {
         <div className="content-inner">
         <Suspense fallback={<PageLoader />}>
         <Routes>
+        <Route path="/support" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : ["admin","support"].includes(userProfile?.role) ? <SupportPage userProfile={userProfile}/> : <Navigate to="/" replace />}/>
+        <Route path="/key-changes" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : <KeyChangePage userProfile={userProfile}/>}/>
+
         <Route
           path="/login"
           element={

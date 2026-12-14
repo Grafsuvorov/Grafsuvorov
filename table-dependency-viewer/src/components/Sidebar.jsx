@@ -20,6 +20,8 @@ export default function Sidebar({
     { path: "/tables", label: "Каталог", action: () => onChangeView("table_search") },
   ];
   const secondaryNav = [
+    ...(authEnabled && ["support","admin"].includes(userProfile?.role) ? [{path:"/support",label:"Поддержка",action:()=>onChangeView("/support")}] : []),
+    ...(authEnabled && userProfile ? [{path:"/key-changes",label:"Изменить ключ",action:()=>onChangeView("/key-changes")}] : []),
     { path: "/slow-tables", label: "Производительность", action: () => onChangeView("__slowest_tables__") },
     { path: "/table-sizes", label: "Размеры таблиц", action: () => onChangeView("__table_sizes__") },
     { path: "/night-ops", label: "Мониторинг", action: () => onChangeView("night_ops") },
@@ -59,6 +61,7 @@ export default function Sidebar({
     ? "Админ"
     : userProfile?.role === "engineer"
       ? "Инженер"
+      : userProfile?.role === "support" ? "Поддержка"
       : userProfile?.role === "analyst"
         ? "Аналитик"
         : userProfile?.role;

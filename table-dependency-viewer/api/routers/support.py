@@ -1,0 +1,107 @@
+from datetime import date
+from typing import Literal, Optional
+from uuid import UUID
+import logging
+from fastapi import APIRouter, HTTPException, Request, Query
+from pydantic import BaseModel, Field, StrictBool
+from ..services import support_tables as service
+
+
+class Snapshot(BaseModel):
+    ad_user: Optional[str] = Field(None, max_length=500)
+    role: Optional[str] = Field(None, max_length=500)
+    role_descr: Optional[str] = Field(None, max_length=500)
+    timestamp: Optional[date] = None
+    is_deleted: Optional[StrictBool] = None
+
+    class Config:
+        extra = 'forbid'
+
+
+class SupportRow(Snapshot):
+    ad_user: str = Field(..., min_length=1, max_length=500)
+    role: str = Field(..., min_length=1, max_length=500)
+    is_deleted: StrictBool = False
+
+
+class Edit(BaseModel):
+    action: Literal['insert', 'update']
+    before: Optional[Snapshot] = None
+    after: SupportRow
+    reason: str = Field(..., min_length=5, max_length=500)
+    operation_id: UUID
+    confirmation: str = ''
+
+    class Config:
+        extra = 'forbid'
+
+
+def build_support_router(get_user, get_engine):
+    router = APIRouter(prefix='/api/support', tags=['support'])
+
+    def authorized(request):
+        user = get_user(request)
+        if user.role not in {'support', 'admin'}:
+            raise HTTPException(403, 'Инструмент доступен поддержке и администраторам')
+        return user
+
+    def checked(table):
+        if table != service.TABLE_KEY:
+            raise HTTPException(404, 'Таблица не разрешена для редактирования')
+
+    def run(callback):
+        try:
+            return callback()
+        except service.EditConflict as error:
+            raise HTTPException(409, str(error)) from error
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        except HTTPException:
+            raise
+        except Exception:
+            logging.getLogger('uvicorn.error').exception('[SUPPORT] DEV operation failed')
+            raise HTTPException(503, 'DEV временно недоступен или нет прав на таблицу/журнал. Изменение не подтверждено; повторяйте с тем же номером операции') from None
+
+    @router.get('/tables')
+    def tables(request: Request):
+        authorized(request)
+        return {'environment': 'DEV', 'items': [{'id': service.TABLE_KEY, 'name': service.TABLE_NAME,
+            'title': 'Доступ пользователей BI', 'description': 'Пользователи, роли и признак удаления',
+            'actions': ['insert', 'update']}]}
+
+    @router.get('/tables/{table}')
+    def rows(table: str, request: Request, search: str = Query('', max_length=150), offset: int = Query(0, ge=0, le=100000)):
+        authorized(request); checked(table)
+        return run(lambda: service.list_rows(get_engine(), search.strip(), offset))
+
+    @router.get('/tables/{table}/history')
+    def history(table: str, request: Request):
+        authorized(request); checked(table)
+        return run(lambda: {'items': service.history(get_engine())})
+
+    def args(payload):
+        after = payload.after.model_dump()
+        after.update(ad_user=after['ad_user'].strip(), role=after['role'].strip())
+        if any(ord(char)<32 for field in ('ad_user','role') for char in after[field]):
+            raise ValueError('В пользователе и роли не допускаются управляющие символы')
+        if not after['ad_user'] or not after['role'] or len(payload.reason.strip()) < 5:
+            raise ValueError('Заполните пользователя, роль и причину изменения')
+        return payload.before.model_dump() if payload.before else None, after
+
+    @router.post('/tables/{table}/preview')
+    def preview(table: str, payload: Edit, request: Request):
+        authorized(request); checked(table)
+        def execute():
+            before, after = args(payload)
+            return service.preview(get_engine(), payload.action, before, after)
+        return run(execute)
+
+    @router.post('/tables/{table}/apply')
+    def apply(table: str, payload: Edit, request: Request):
+        user = authorized(request); checked(table)
+        def execute():
+            before, after = args(payload)
+            return service.apply(get_engine(), operation_id=str(payload.operation_id), user=user,
+                action=payload.action, before=before, after=after, reason=payload.reason.strip(), confirmation=payload.confirmation)
+        return run(execute)
+    return router

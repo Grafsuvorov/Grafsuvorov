@@ -29,7 +29,7 @@ from sqlalchemy import create_engine
 AUTH_ENABLED = str(AUTH_ENABLED).lower() == "true"
 AUTH_ALLOW_REGISTER = str(AUTH_ALLOW_REGISTER).lower() == "true"
 
-ALLOWED_ROLES = {"analyst", "engineer", "admin"}
+ALLOWED_ROLES = {"analyst", "engineer", "admin", "support"}
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, pool_recycle=1800)
 
@@ -829,6 +829,8 @@ def register(payload: UserRegister, request: Request):
     if not AUTH_ALLOW_REGISTER:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     role = payload.role.lower()
+    if role != "analyst":
+        raise HTTPException(status_code=403, detail="Роль назначается администратором")
     if role not in ALLOWED_ROLES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid role")
     if _get_user_by_email(payload.email):

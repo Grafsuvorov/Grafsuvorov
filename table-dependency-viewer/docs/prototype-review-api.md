@@ -145,7 +145,7 @@ POST /api/admin/prototype-review/create-issue
 - Сохраните `item_id`, `target_fqn`, `path`, `paths`, `sql_fingerprint`, `sql_variant_mode`, `variant_key`, `object_type`, `table_id`, `is_new`.
 - Передайте `entity_name` (несколько сущностей — через запятую), `key_attributes`, `scd_type`, `version_key`, `filter`, `null_conditions` и необходимые настройки ClickHouse/стендов.
 - Перенесите `checks.row_count` в `row_count`, `checks.duplicate_groups` в `duplicate_groups`, `duration_sec` — без изменения.
-- Для SCD2 заполните `version_key`. Для КХД нужна сущность, для ОХД она необязательна.
+- Для SCD2 заполните `version_key`. Для КХД и ОХД заполните сущность; несколько сущностей передавайте через запятую.
 - `yaml_content` не нужно собирать вручную: при создании задачи приложение подготавливает metadata.
 
 Не подменяйте `review_items` одним именем таблицы и не выбрасывайте `sql_fingerprint`: по нему сервер проверяет, не изменился ли SQL после review. Если SQL изменился — повторите review.
@@ -182,7 +182,7 @@ POST /api/admin/prototype-review/source-load/run
 }
 ```
 
-Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В ОХД `entity_name` можно оставить пустым; в dbt YAML сущность не включается в `relation.entity` и теги. Необязательный `source_filter` сохраняется в dbt YAML источника; первичная генерация в DEV использует прежний вызов функции.
+Допустимые схемы — `stg` и `dict_stg`. Для всех полей источника используйте `fields="ALL"`. В КХД и ОХД `entity_name` обязателен. Переданные сущности сохраняются списком в `relation.entity`. Теги STG ОХД содержат схему, сущности и алиас сервера в одинарных кавычках; теги КХД — схему и сущности. Необязательный `source_filter` сохраняется в dbt YAML источника; первичная генерация в DEV использует прежний вызов функции.
 
 В ответе проверьте `status="ok"`; сохраните `recreate_sql`, `insert_sql`, `truncate_sql`, `yaml_content`, `yaml_contents`, `fields`. `notices` — диагностический вывод; его не добавляют к SQL. Ответ с `status="error"` не подходит для создания задачи, даже при HTTP 200.
 

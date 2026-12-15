@@ -214,7 +214,7 @@ export default function AdminPrototypeReviewPage() {
 
   const unresolvedItemsCount = useMemo(
     () => reviewItemsDraft.filter((item) => (
-      (!isOhd && !String(item.entity_name || "").trim())
+      (!String(item.entity_name || "").trim())
       || (
         String(item.object_type || "TABLE").toUpperCase() === "TABLE"
         && (
@@ -223,7 +223,7 @@ export default function AdminPrototypeReviewPage() {
         )
       )
     )).length,
-    [reviewItemsDraft, isOhd],
+    [reviewItemsDraft],
   );
 
   const creationBlockReason = taskCreationBlockReason({ mrInput, result, sources: sourceBatch,
@@ -324,6 +324,9 @@ export default function AdminPrototypeReviewPage() {
   const handleReviewItemChange = (itemId, field, value) => {
     setReviewItemsDraft((prev) => prev.map((item) => {
       if (item.item_id !== itemId) return item;
+      if (field === "entity_name") {
+        return { ...item, entity_name: value, entity_names: splitItems(value), entity_names_label: value };
+      }
       if (field === "key_attributes_text") {
         const nextValue = String(value || "");
         return {
@@ -835,7 +838,7 @@ export default function AdminPrototypeReviewPage() {
             <div className="section-title">Объекты diff</div>
             <div style={{ display: "grid", gap: 16 }}>
               {reviewItemsDraft.map((item) => {
-                const needsEntity = !isOhd && !String(item.entity_name || "").trim();
+                const needsEntity = !String(item.entity_name || "").trim();
                 const isTableObject = String(item.object_type || "TABLE").toUpperCase() === "TABLE";
                 const needsKeys = isTableObject && !splitItems(item.key_attributes_text).length;
                 const needsVersionKey = isTableObject
@@ -875,10 +878,10 @@ export default function AdminPrototypeReviewPage() {
                         && <span>Показатели ниже — из предыдущей проверки, обновятся после завершения review.</span>}
                     </div>
                     <div className="prototype-object-stats">
-                      {!isOhd && <div className="prototype-stat-card">
+                      <div className="prototype-stat-card">
                         <div className="prototype-stat-label">Сущность</div>
                         <div className="prototype-stat-value">{item.entity_names_label || item.entity_name || "—"}</div>
-                      </div>}
+                      </div>
                       {isTableObject ? (
                         <div className="prototype-stat-card">
                           <div className="prototype-stat-label">Ключевые поля</div>
@@ -907,8 +910,8 @@ export default function AdminPrototypeReviewPage() {
 
                     <div className="prototype-object-layout">
                       <div className="prototype-object-main">
-                        {!isOhd && <div className="prototype-step-field" style={{ margin: 0 }}>
-                        <span className="slow-select-label">Сущность загрузки (несколько — через запятую)</span>
+                        <div className="prototype-step-field" style={{ margin: 0 }}>
+                        <span className="slow-select-label">Сущность загрузки * (несколько — через запятую)</span>
                         <input
                           className="slow-entity-select"
                           value={item.entity_name || ""}
@@ -917,7 +920,7 @@ export default function AdminPrototypeReviewPage() {
                           placeholder="MANAGEMENT_REPORTING_1, MANAGEMENT_REPORTING_2"
                         />
                         {item.sql_variant_mode === "separate" && <span className="muted">Сущности этого алгоритма задаются в сопоставлении SQL выше. После изменения запустите review заново.</span>}
-                        </div>}
+                        </div>
                         {isTableObject ? (
                           <div className="prototype-step-field" style={{ margin: 0 }}>
                           <span className="slow-select-label">Ключевые поля / unique_key</span>

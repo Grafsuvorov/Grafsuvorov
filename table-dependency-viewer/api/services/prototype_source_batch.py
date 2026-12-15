@@ -49,8 +49,10 @@ def validate_source_loads(loads, *, mode, review_items):
             raise ValueError(f"STG {target}: не найден вызов функции для этой таблицы; повторите генерацию")
         load["recreate_sql"] = canonical
         source_keys(load)
-        if mode == "khd" and (not str(load.get("entity_name") or "").strip() or not str(load.get("yaml_content") or "").strip()):
-            raise ValueError(f"STG {target}: отсутствует сущность или YAML")
+        if not source_load_entity_names(load.get("entity_name")):
+            raise ValueError(f"STG {target}: укажите сущность / расписание")
+        if mode == "khd" and not str(load.get("yaml_content") or "").strip():
+            raise ValueError(f"STG {target}: отсутствует YAML")
         load.update(target_schema=source_schema_spelling, target_table=table)
 
 

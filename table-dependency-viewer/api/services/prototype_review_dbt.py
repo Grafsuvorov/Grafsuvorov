@@ -217,14 +217,14 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
     lines = ["relation:", "  # наименование схемы", f"  schema_name: {schema_name}", "  # наименование таблицы", f"  table_name: {table_name}", "  # тип scd (scd1, scd2)", f"  scd_type: {scd_type}", "  unique_key: # список полей уникального ключа", *[f"    - {value}" for value in unique_key]]
     source = item.get("source") if schema_name.lower() in {"stg", "dict_stg"} else None
     if source:
-        tags = list(dict.fromkeys([schema_name, source["source_server_alias"]] if ohd else [schema_name, *entities]))
+        tags = list(dict.fromkeys([schema_name, *entities, source["source_server_alias"]] if ohd else [schema_name, *entities]))
         tag_list = "[" + ", ".join("'" + str(tag).replace("'", "''") + "'" for tag in tags) + "]" if ohd else json.dumps(tags, ensure_ascii=False)
         lines.insert(5, f"  tags: {tag_list}")
         # JDBC STG registries always use SCD1 and the technical RN column.
         lines = ["  scd_type: scd1" if line.startswith("  scd_type:") else line for line in lines]
         key_start = lines.index("  unique_key: # список полей уникального ключа")
         lines[key_start + 1:key_start + 1 + len(unique_key)] = [f"    - {json.dumps(value, ensure_ascii=False)}" for value in unique_key]
-    if entities and not ohd:
+    if entities:
         lines.extend(["  entity:", *[f"    - {value}" for value in entities]])
     if scd_type == "scd2":
         lines.extend(["  version_key: #Актуально только для scd_type: scd2, в остальных случаях блок не создавать", *[f"    - {value}" for value in version_key]])

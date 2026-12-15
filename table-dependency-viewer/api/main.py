@@ -940,7 +940,7 @@ def _prototype_issue_description(
 
 def _prototype_item_needs_attention(item: dict[str, Any]) -> tuple[bool, list[str]]:
     missing: list[str] = []
-    if item.get("review_mode") != "ohd" and item.get("is_new") and not str(item.get("entity_name") or "").strip():
+    if item.get("is_new") and not str(item.get("entity_name") or "").strip():
         missing.append("сущность")
     object_type = str(item.get("object_type") or "TABLE").upper()
     if object_type == "TABLE" and not [str(value).strip() for value in (item.get("key_attributes") or []) if str(value).strip()]:
@@ -1031,7 +1031,7 @@ def _prototype_multi_issue_description(
                 f"## Объект {index}",
                 f"**Витрина:** {item.get('target_fqn') or 'не определена'}",
                 f"**Тип объекта:** {str(item.get('object_type') or 'TABLE').upper()}",
-                *([f"**Сущность:** {entity_display}"] if item.get("review_mode") != "ohd" else []),
+                f"**Сущность:** {entity_display}",
                 f"**Статус объекта:** {'новый объект' if item.get('is_new') else 'существующий объект'}",
                 f"**Ключевые поля:** {', '.join(item.get('key_attributes') or []) or '—'}",
                 f"**SCD:** {str(item.get('scd_type') or 'scd1').lower()}",
@@ -1980,7 +1980,7 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                         raise ValueError(f"Имя объекта в dbt YAML не совпадает с {target_schema}.{table_name}")
                     metadata = dict(relation)
                     metadata_source = "dbt"
-                    if mode != "ohd" and names:
+                    if names:
                         entity_name = ", ".join(names)
 
             if mode != "ohd" and not migrated and entity_name:
@@ -2045,16 +2045,17 @@ def _prototype_prepare_source_load_yamls(*, source_load: dict[str, Any], author:
 def run_admin_prototype_source_load(payload, request: Request):
     user = _require_authenticated(request)
     try:
+        entity_names = source_load_entity_names(payload.entity_name)
+        if not entity_names:
+            raise ValueError("Заполните обязательное поле «Сущность / расписание»")
         if getattr(payload, "mode", "khd") == "ohd":
             from .services.prototype_source_batch import source_keys
             with _prototype_source_engine("ohd") as source_engine:
                 result = run_source_loader(source_engine, payload.model_dump())
             result.update(target_fqn=f"{payload.target_schema}.{payload.target_table}",
-                          key_attributes=source_keys(payload.model_dump()), yaml_content="", yaml_contents={})
+                          key_attributes=source_keys(payload.model_dump()), yaml_content="", yaml_contents={},
+                          entity_name=", ".join(entity_names), entity_names=entity_names)
             return result
-        entity_names = source_load_entity_names(payload.entity_name)
-        if not entity_names:
-            raise ValueError("Заполните обязательное поле «Сущность / расписание»")
         primary_entity_name = entity_names[0]
         # Prefer Git metadata, but a physical DEV table may have been created
         # manually. Missing YAML is a normal metadata-generation case. Resolve

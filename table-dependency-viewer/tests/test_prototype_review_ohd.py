@@ -263,6 +263,14 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         self.assertIsNone(item["table_id"])
         self.assertEqual(item["key_attributes"], ["bukrs_clr"])
 
+    def test_manual_ohd_entity_survives_recheck_over_existing_registry(self):
+        context, _, _ = self.context({"relation": {"schema_name":"ods", "table_name":"example",
+            "entity":["OLD"], "unique_key":["ID"]}})
+        with patch.object(fixtures.entity_dev_meta.yaml, "safe_load", side_effect=json.loads):
+            item = context.resolve_item(target_fqn="ods.example", fallback_entity_name="DAILY, FINANCE")
+        self.assertEqual(item["entity_name"], "DAILY, FINANCE")
+        self.assertEqual(item["entity_names"], ["DAILY", "FINANCE"])
+
     def test_registry_path_collision_is_not_used_as_another_physical_table(self):
         context, _, _ = self.context({"relation": {"schema_name": "ods", "table_name": "wrong"}})
         with patch.object(fixtures.entity_dev_meta.yaml, "safe_load", side_effect=json.loads), self.assertRaisesRegex(ValueError, "не совпадает"):
@@ -270,7 +278,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
 
     def test_ohd_issue_creation_skips_all_etl_yaml_preparation(self):
         created, delivered = [], []
-        item = {"target_fqn": "ods.ral_bse_clr", "paths": ["ods.sql"], "entity_name": "",
+        item = {"target_fqn": "ods.ral_bse_clr", "paths": ["ods.sql"], "entity_name": "DAILY, FINANCE",
                 "key_attributes": ["bukrs_clr", "gjahr_clr"], "is_new": True}
         payload = SimpleNamespace(mode="ohd", direction="LE-TR03 Shipping", mr_input="1", task_text="", issue_summary="OHD prototype",
             linked_issues=[], release_date="", business_key_changed=False,
@@ -289,7 +297,11 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         self.assertIsNone(delivered[0]["review_items"][0]["table_id"])
         self.assertEqual(delivered[0]["review_items"][0]["dependencies"], [])
         self.assertEqual(delivered[0]["review_items"][0]["review_mode"], "ohd")
-        self.assertEqual(delivered[0]["review_items"][0]["entity_names"], [])
+        self.assertEqual(delivered[0]["review_items"][0]["entity_names"], ["DAILY", "FINANCE"])
+        item["entity_name"] = ""
+        with self.assertRaisesRegex(ValueError, "сущность"):
+            create_prototype_review_issue(payload, SimpleNamespace(email="test@example.com"), dependencies=deps)
+        self.assertEqual(len(created), 1)
 
     def test_ohd_full_and_selective_execution_never_parse_source_dependencies(self):
         files = [{"path": p, "sql": s, "statements": fixtures.prototype_review._split_sql_statements(s)} for p, s in [

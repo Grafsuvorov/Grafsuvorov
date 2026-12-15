@@ -67,11 +67,11 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     return () => { active = false; clearTimeout(timer); callbacks.current.onLookupBusy?.(false); };
   }, [form.target_schema, form.target_table, mode]);
   const complete = Boolean(form.target_table.trim() && form.source_schema.trim() && form.source_table.trim()
-    && (isOhd || form.entity_name.trim()) && form.primary_key.trim() && form.server_id);
+    && form.entity_name.trim() && form.primary_key.trim() && form.server_id);
   const run = async () => {
     if (loading || detailsLoading) return false;
     onReady(null);
-    if (!complete) { setError("Заполните источник, target, сервер, ключ и сущность (для КХД)"); return false; }
+    if (!complete) { setError("Заполните источник, target, сервер, ключ и сущность"); return false; }
     setLoading(true); onBusy(true); setError(""); setResult(null);
     try {
       const response = await adminApi.prototypeReviewSourceLoadRun({ ...form, mode, server_id: Number(form.server_id) });
@@ -100,7 +100,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
       </label>
       {input("source_schema", "Схема источника", "SAPSR3")}
       {input("source_table", "Таблица источника", "/BIC/ATR_TO13000")}
-      <div>{input("entity_name", isOhd ? "Сущность (необязательно)" : "Сущности / расписания", "TRANSPORTATION, TWO_HOURS")}<span className="muted">Несколько — через запятую.</span></div>
+      <div>{input("entity_name", "Сущности / расписания *", "TRANSPORTATION, TWO_HOURS")}<span className="muted">Несколько — через запятую.</span></div>
       <label className="prototype-step-field"><span className="slow-select-label">Фильтр источника для dbt (необязательно)</span><textarea className="slow-entity-select" value={form.source_filter} onChange={(e) => change("source_filter", e.target.value)} placeholder={`"MANDT" = '700'`} /></label>
       <div>{input("primary_key", "Первичный ключ", "REQUEST, DATAPAKID, RECORD")}<span className="muted">Несколько полей — через запятую или ||.</span></div>
       {input("distribution_field", "Ключ распределения", "RN")}

@@ -135,6 +135,7 @@ class SourceTableDetailsTests(unittest.TestCase):
             result = lookup(schema, 'existing', None, mode='ohd')
             self.assertEqual(result['fields_source'], 'dev')
             self.assertEqual(result['metadata_source'], 'dbt')
+            self.assertEqual(result['entity_name'], 'DAILY')
             self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
             self.assertEqual(result['metadata']['source_id'], 29)
             prod.connect.assert_not_called()

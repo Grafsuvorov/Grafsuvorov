@@ -10,6 +10,7 @@ from .prototype_review_dbt import dbt_registry_path
 from .prototype_review_item import resolve_prototype_review_item
 from .prototype_review_youtrack_ohd import VERIFIED_PROJECT_ID
 from .prototype_source_batch import source_load_items, source_dbt_items
+from .stg_source_loader import source_load_entity_names
 
 
 def ohd_settings():
@@ -110,6 +111,8 @@ class OhdReviewContext:
         if kwargs.get("key_attributes_override") is None:
             kwargs["key_attributes_override"] = relation.get("unique_key") or []
         result = resolve_prototype_review_item(**kwargs, resolver=resolver)
+        # A manually supplied entity must survive recheck/normalization in the UI.
+        result["entity_names"] = source_load_entity_names(result.get("entity_name"))
         result.update(scd_type=relation.get("scd_type") or "scd1", version_key=relation.get("version_key") or [],
                       copy_to_clickhouse=False, table_id=None, yaml_bundle=None, review_mode="ohd")
         result["requires_user_input"], result["missing_fields"] = self.base_resolver.item_needs_attention(result)

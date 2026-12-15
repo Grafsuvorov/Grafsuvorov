@@ -15,3 +15,8 @@ src/components/AdminPrototypeReviewPage.jsx
 src/style/maintenance.css
 scripts/maintenance_dev_setup.sql
 src/style/navigation.css
+api/services/prototype_review_dbt.py
+api/services/prototype_review_ohd.py
+api/services/prototype_source_batch.py
+api/services/prototype_review_issue_workflow.py
+src/components/PrototypeSourceLoadPanel.jsx

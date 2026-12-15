@@ -189,6 +189,8 @@ def create_prototype_review_issue(
             item["table_id"] = None
             item["replica_yaml_contents"] = {}
             item["entity_names"] = _split_entity_names(item.get("entity_name"))
+            if not item["entity_names"]:
+                raise ValueError(f"Для {item.get('target_fqn') or 'объекта diff'} укажите сущность / расписание")
             if str(item.get("object_type") or "TABLE").upper() == "TABLE":
                 build_registry_yaml(item)
             continue
@@ -270,7 +272,7 @@ def create_prototype_review_issue(
         description += f"\n\n## STG {index}\n\n" + "\n".join([
             f'**Таблица target:** {load["target_schema"]}."{load["target_table"]}";',
             f'**Источник:** {load.get("source_schema")}.{load.get("source_table")};',
-            *([f'**Расписание:** {load.get("entity_name")};'] if not ohd else []),
+            f'**Расписание:** {load.get("entity_name")};',
         ])
     issue_result = dependencies.create_issue(
         base_url=dependencies.youtrack_url,

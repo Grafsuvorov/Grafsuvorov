@@ -13,7 +13,7 @@ from api.services.prototype_review_delivery import publish_dbt_registry
 
 def load(table="First", mode="khd"):
     return dict(_source_server={"server_name": "oracle_test"}, mode=mode, target_schema="stg", target_table=table, source_schema="SRC", source_table=table,
-                primary_key='"ID", "/BIC/KEY"', entity_name="DAILY" if mode == "khd" else "",
+                primary_key='"ID", "/BIC/KEY"', entity_name="DAILY",
                 yaml_content="table_name: " + table if mode == "khd" else "", load_status="ok",
                 recreate_sql=f"SELECT tech_etl.etl_source_to_greenplum_new(v_target_table_name := '{table}');",
                 insert_sql=f'INSERT INTO stg."{table}" SELECT * FROM raw_ext."{table}_READ";', truncate_sql="")
@@ -95,7 +95,7 @@ class SourceBatchTests(unittest.TestCase):
         self.assertEqual(len([a for a in actions if "duplicates" in a["file_path"]]), 2)
         registries = [a for a in actions if a["file_path"].endswith(("stg.first.yml", "stg.second.yml"))]
         self.assertEqual(len(registries), 2)
-        self.assertTrue(all("  entity:" not in a["content"] for a in registries))
+        self.assertTrue(all("  entity:\n    - DAILY" in a["content"] for a in registries))
 
     def test_ohd_generation_handler_uses_only_ohd_engine_and_skips_khd_yaml_catalog(self):
         import ast
@@ -111,6 +111,7 @@ class SourceBatchTests(unittest.TestCase):
         namespace = {"__package__": "api", "Request": object,
             "_require_authenticated": lambda _: SimpleNamespace(email="eng@example.com"),
             "_prototype_source_engine": source_engine,
+            "source_load_entity_names": __import__("api.services.stg_source_loader",fromlist=["source_load_entity_names"]).source_load_entity_names,
             "run_source_loader": lambda engine, data: calls.append((engine, data)) or {"status": "ok", "recreate_sql": "SELECT loader();"},
             "HTTPException": fixtures.SourceLoadWithoutYamlTests.HttpError, "traceback": __import__("traceback")}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "api/main.py", "exec"), namespace)
@@ -120,6 +121,16 @@ class SourceBatchTests(unittest.TestCase):
         self.assertEqual(calls[0][0], "ohd-only-engine")
         self.assertEqual(result["yaml_contents"], {})
         self.assertEqual(result["key_attributes"], ["ID", "/BIC/KEY"])
+        self.assertEqual(result["entity_names"], ["DAILY"])
+        payload.entity_name = ""
+        with self.assertRaisesRegex(fixtures.SourceLoadWithoutYamlTests.HttpError, "Сущность"):
+            namespace[node.name](payload, None)
+        self.assertEqual(len(calls), 1)
+
+    def test_ohd_source_requires_entity_before_issue_creation(self):
+        value = {**load(mode="ohd"), "entity_name":" , "}
+        with self.assertRaisesRegex(ValueError, "сущность"):
+            validate_source_loads([value],mode="ohd",review_items=[])
 
     def test_source_engine_selects_ohd_url_and_disposes_only_temporary_engine(self):
         import ast
@@ -149,7 +160,7 @@ class SourceBatchTests(unittest.TestCase):
 
     def test_checked_diff_and_two_stg_tables_create_and_deliver_one_task(self):
         created, delivered = [], []
-        item = {"target_fqn": "ods.Report", "paths": ["ods.sql"], "key_attributes": ["ID"], "is_new": True}
+        item = {"target_fqn": "ods.Report", "paths": ["ods.sql"], "entity_name": "DAILY", "key_attributes": ["ID"], "is_new": True}
         sources = [load(mode="ohd"), load("Second", "ohd")]
         payload = SimpleNamespace(mode="ohd", task_kind="combined", expected_source_load_count=2, source_loads=sources, mr_input="78", direction="Shipping", task_text="",
             review_items=[SimpleNamespace(model_dump=lambda: dict(item))], issue_summary="Combined", linked_issues=[], release_date="", business_key_changed=False)

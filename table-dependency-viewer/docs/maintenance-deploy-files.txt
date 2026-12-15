@@ -14,3 +14,4 @@ src/components/AdminUsersPage.jsx
 src/components/AdminPrototypeReviewPage.jsx
 src/style/maintenance.css
 scripts/maintenance_dev_setup.sql
+src/style/navigation.css

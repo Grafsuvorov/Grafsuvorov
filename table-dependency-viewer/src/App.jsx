@@ -449,7 +449,7 @@ export default function App() {
   }, [location.pathname, location.search]);
 
   return (
-    <div className="app-container">
+    <div className="app-container shell-app">
       <GlobalHoverLabel enabled={useCustomHoverLabel} />
       <Sidebar
         currentPath={location.pathname}
@@ -471,7 +471,6 @@ export default function App() {
           navigate("/login");
         }}
       />
-      {theme === "holiday" && <HolidayPreview home={location.pathname === "/"} />}
       {userProfile ? (
         <Suspense fallback={null}>
           <AdminAssistantPanel
@@ -494,6 +493,7 @@ export default function App() {
         </Suspense>
       ) : null}
       <main className="content">
+        {theme === "holiday" && <HolidayPreview home={location.pathname === "/"} />}
         <div className="content-inner">
         <Suspense fallback={<PageLoader />}>
         <Routes>

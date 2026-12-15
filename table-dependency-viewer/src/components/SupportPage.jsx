@@ -18,6 +18,13 @@ export default function SupportPage({ userProfile }) {
   const [edit,setEdit]=useState(savedPending),[preview,setPreview]=useState(null),[confirmation,setConfirmation]=useState('');
   const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[version,setVersion]=useState(0);
   const [backup,setBackup]=useState(null),[restorePlan,setRestorePlan]=useState(()=>storedRestore(userProfile?.email)),[restoreConfirmation,setRestoreConfirmation]=useState('');
+  const [checkAttempted,setCheckAttempted]=useState(false);
+  const editFields=useRef(null);
+  const editIssues=edit?[
+    !edit.after.ad_user?.trim()&&{field:'ad_user',message:'Укажите пользователя AD.'},
+    !edit.after.role?.trim()&&{field:'role',message:'Укажите роль BI: выберите подсказку или введите вручную.'},
+    edit.reason.trim().length<5&&{field:'reason',message:'Укажите причину изменения — минимум 5 символов без пробелов по краям.'},
+  ].filter(Boolean):[];
   const sequence=useRef(0);
   useEffect(()=>{supportApi.tables().then(v=>setTables(v.items||[])).catch(e=>setError(e.message));},[]);
   useEffect(()=>{const id=++sequence.current;setLoading(true);setError('');
@@ -26,9 +33,9 @@ export default function SupportPage({ userProfile }) {
       .catch(e=>{if(id===sequence.current)setError(e.message);}).finally(()=>{if(id===sequence.current)setLoading(false);});
     return()=>{sequence.current++;};
   },[table,query,offset,tab,version]);
-  const open=(row=null,deleted)=>{setTab('rows');setEdit({action:row?'update':'insert',before:row,after:row?{...row,is_deleted:row.is_deleted??false,...(deleted===undefined?{}:{is_deleted:deleted})}:fresh(),reason:'',operation_id:supportOperationId()});setPreview(null);setConfirmation('');setError('');setNotice('');};
+  const open=(row=null,deleted)=>{setCheckAttempted(false);setTab('rows');setEdit({action:row?'update':'insert',before:row,after:row?{...row,is_deleted:row.is_deleted??false,...(deleted===undefined?{}:{is_deleted:deleted})}:fresh(),reason:'',operation_id:supportOperationId()});setPreview(null);setConfirmation('');setError('');setNotice('');};
   const change=(name,value)=>{setEdit(v=>({...v,after:{...v.after,[name]:value},operation_id:supportOperationId()}));setPreview(null);setConfirmation('');};
-  const check=async()=>{setBusy(true);setError('');try{setPreview(await supportApi.preview(table,edit));}catch(e){setError(e.message);}finally{setBusy(false);}};
+  const check=async()=>{setCheckAttempted(true);setError('');if(editIssues.length){editFields.current?.querySelector(`[name="${editIssues[0].field}"]`)?.focus();return;}setBusy(true);try{setPreview(await supportApi.preview(table,edit));}catch(e){setError(e.message);}finally{setBusy(false);}};
   const save=async()=>{setBusy(true);setError('');const body={...edit,confirmation};
     store({owner:userProfile?.email,edit});
     try{const response=await supportApi.apply(table,body);setNotice(`Изменение сохранено${response.replayed?' ранее':''}. Операция: ${response.operation_id}`);store(null);setEdit(null);setPreview(null);setVersion(v=>v+1);}
@@ -47,14 +54,17 @@ export default function SupportPage({ userProfile }) {
     {notice&&<p className="maintenance-success" role="status">{notice}</p>}{error&&<p className="page-error" role="alert">{error}</p>}
     {edit&&<section className="cc-surface maintenance-editor" aria-label="Редактирование записи"><div className="maintenance-toolbar"><h2>{edit.action==='insert'?'Новая запись':'Изменение записи'}</h2><button className="btn btn-ghost" disabled={busy} onClick={()=>{setEdit(null);setPreview(null);}}>Закрыть</button></div>
       {savedPending&&<p className="muted">Сохранение могло завершиться до обновления страницы. Проверьте историю по номеру операции перед новым изменением.</p>}
-      <fieldset disabled={busy} className="maintenance-fields">
-        {Object.entries(labels).map(([key,label])=><label key={key}><span>{label}</span>{key==='is_deleted'?<select value={String(edit.after[key]??false)} onChange={e=>change(key,e.target.value==='true')}><option value="false">Нет · активен</option><option value="true">Да · отключён</option></select>:<input disabled={key==='ad_user'&&edit.action==='update'} type={key==='timestamp'?'date':'text'} maxLength={500} list={key==='role'?'support-role-options':undefined} value={edit.after[key]??''} onChange={e=>change(key,e.target.value||null)}/> }</label>)}
+      <fieldset ref={editFields} disabled={busy} className="maintenance-fields">
+        {Object.entries(labels).map(([key,label])=><label key={key}><span>{label}{['ad_user','role'].includes(key)?' *':''}</span>{key==='is_deleted'?<select value={String(edit.after[key]??false)} onChange={e=>change(key,e.target.value==='true')}><option value="false">Нет · активен</option><option value="true">Да · отключён</option></select>:<input name={key} aria-invalid={checkAttempted&&editIssues.some(issue=>issue.field===key)} aria-describedby={checkAttempted&&editIssues.some(issue=>issue.field===key)?'support-edit-validation':undefined} disabled={key==='ad_user'&&edit.action==='update'} type={key==='timestamp'?'date':'text'} maxLength={500} list={key==='role'?'support-role-options':undefined} value={edit.after[key]??''} onChange={e=>change(key,e.target.value||null)}/> }</label>)}
         <datalist id="support-role-options">{[...new Set(rows.map(r=>r.role).filter(Boolean))].map(role=><option key={role} value={role}/>)}</datalist>
-        <label className="maintenance-wide"><span>Причина изменения *</span><textarea maxLength={500} value={edit.reason} placeholder="Номер обращения и что требуется изменить" onChange={e=>{setEdit(v=>({...v,reason:e.target.value,operation_id:supportOperationId()}));setPreview(null);setConfirmation('');}}/></label>
+        <label className="maintenance-wide"><span>Причина изменения *</span><textarea name="reason" aria-invalid={checkAttempted&&editIssues.some(issue=>issue.field==='reason')} aria-describedby="support-reason-hint" maxLength={500} value={edit.reason} placeholder="Например: заявка 123 — выдать доступ BI" onChange={e=>{setEdit(v=>({...v,reason:e.target.value,operation_id:supportOperationId()}));setPreview(null);setConfirmation('');}}/><small id="support-reason-hint">Обязательное поле, минимум 5 символов без пробелов по краям.</small></label>
       </fieldset>
       {edit.action==='update'&&<p className="muted">Логин этой записи фиксирован. Чтобы выдать доступ другому пользователю, добавьте новую запись.</p>}
       <p className="muted">Перед сохранением создадим полную резервную копию таблицы. Хранится одна копия — состояние перед последним успешным изменением. При ошибке данные и предыдущая копия сохранятся.</p>
-      {!preview?<button className="btn btn-primary" disabled={busy||!edit.after.ad_user?.trim()||!edit.after.role?.trim()||edit.reason.trim().length<5} onClick={check}>{busy?'Проверяем…':'Проверить изменения'}</button>:<>
+      {!preview?<>
+        {checkAttempted&&editIssues.length>0&&<div className="page-error" id="support-edit-validation" role="alert">{editIssues.map(issue=><p key={issue.field}>{issue.message}</p>)}</div>}
+        <button className="btn btn-primary" disabled={busy} onClick={check}>{busy?'Проверяем…':'Проверить изменения'}</button>
+      </>:<>
         <h3>Проверьте перед сохранением</h3><div className="maintenance-scroll"><table className="maintenance-table"><thead><tr><th>Поле</th><th>Было</th><th>Станет</th></tr></thead><tbody>{Object.entries(labels).map(([key,label])=><tr key={key} className={preview.before?.[key]!==preview.after[key]?'maintenance-changed':''}><th>{label}</th><td>{shown(preview.before?.[key])}</td><td>{shown(preview.after[key])}</td></tr>)}</tbody></table></div>
         <label className="maintenance-confirm"><span>Для подтверждения введите <strong>{preview.after.ad_user}</strong></span><input value={confirmation} disabled={busy} onChange={e=>setConfirmation(e.target.value)} autoComplete="off"/></label>
         <button className="btn btn-primary" disabled={busy||confirmation!==preview.after.ad_user} onClick={save}>{busy?'Сохраняем и записываем журнал…':'Подтвердить изменение в DEV'}</button>

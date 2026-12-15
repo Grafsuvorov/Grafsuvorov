@@ -41,6 +41,8 @@ class Connection:
         sql=str(query);self.owner.sql.append(sql)
         if self.owner.fail_audit and sql.startswith('INSERT INTO tech_etl.app_support_change'):
             raise RuntimeError('audit failure')
+        if self.owner.fail_backup and sql.startswith('INSERT INTO tech_etl.app_support_bi_users_backup'):
+            raise RuntimeError('backup failure')
         if sql.startswith(('SET LOCAL','LOCK TABLE')):return Result()
         if 'FROM pg_catalog.pg_tables' in sql:
             table=re.search("tablename='([^']+)'",sql)[1]
@@ -60,7 +62,7 @@ class Connection:
 class DB:
     def __init__(self):
         self.engine=create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False})
-        self.sql=[];self.fail_audit=False
+        self.sql=[];self.fail_audit=False;self.fail_backup=False
         with self.engine.begin() as conn:
             for schema in ('rls','tech_etl','pg_catalog','dm'):
                 conn.exec_driver_sql(f"ATTACH DATABASE ':memory:' AS {schema}")
@@ -101,6 +103,42 @@ class SupportTests(unittest.TestCase):
             after=dict(ad_user='KomlevDA',role='BI_ALL',role_descr='Команда ДЕ',timestamp='2025-03-06',is_deleted=False),
             reason='Обращение 123: доступ BI',confirmation='KomlevDA')
     def call(self,path,payload):return self.client.post('/api/support/tables/bi-users/'+path,json=payload,headers=self.headers)
+    def backup(self):
+        with self.db.connect() as conn:
+            return conn.execute('SELECT * FROM tech_etl.app_support_bi_users_backup ORDER BY ad_user').mappings().all()
+    def test_backup_replaces_full_snapshot_and_replay_does_not_replace_it(self):
+        first=self.payload()
+        self.assertEqual(self.call('apply',first).status_code,200)
+        self.assertEqual(self.backup(),[])  # The initial table was empty.
+        second=self.payload();second['after']['ad_user']='Other';second['confirmation']='Other'
+        self.assertEqual(self.call('apply',second).status_code,200)
+        initial_backup=self.backup()
+        self.assertEqual([r['ad_user'] for r in initial_backup],['KomlevDA'])
+        self.assertEqual(initial_backup[0]['backup_operation_id'],second['operation_id'])
+        self.assertEqual(initial_backup[0]['backup_actor_email'],'staff@example.com')
+        edit={**first,'operation_id':str(uuid4()),'action':'update','before':first['after'],
+              'after':{**first['after'],'is_deleted':True}}
+        self.assertEqual(self.call('preview',edit).status_code,200)
+        self.assertEqual(self.backup(),initial_backup)
+        self.assertEqual(self.call('apply',edit).status_code,200)
+        snapshot=self.backup()
+        self.assertEqual([r['ad_user'] for r in snapshot],['KomlevDA','Other'])
+        self.assertFalse(snapshot[0]['is_deleted'])
+        self.assertTrue(self.db.rows()[0]['is_deleted'])
+        self.assertTrue(self.call('apply',edit).json()['replayed'])
+        self.assertEqual(self.backup(),snapshot)
+    def test_backup_and_data_roll_back_on_backup_or_audit_failure(self):
+        first=self.payload();self.assertEqual(self.call('apply',first).status_code,200)
+        second=self.payload();second['after']['ad_user']='Other';second['confirmation']='Other'
+        self.assertEqual(self.call('apply',second).status_code,200)
+        snapshot=self.backup();live=self.db.rows()
+        for failure in ('fail_backup','fail_audit'):
+            fresh=self.payload();fresh['after']['ad_user']='Third';fresh['confirmation']='Third'
+            setattr(self.db,failure,True)
+            self.assertEqual(self.call('apply',fresh).status_code,503)
+            setattr(self.db,failure,False)
+            self.assertEqual(self.backup(),snapshot)
+            self.assertEqual(self.db.rows(),live)
     def test_role_gate_unknown_table_and_extra_fields(self):
         for role in ('analyst','engineer'):
             self.assertEqual(self.client.get('/api/support/tables',headers={'x-test-role':role}).status_code,403)

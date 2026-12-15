@@ -60,7 +60,7 @@ def build_support_router(get_user, get_engine):
             raise
         except Exception:
             logging.getLogger('uvicorn.error').exception('[SUPPORT] DEV operation failed')
-            raise HTTPException(503, 'DEV временно недоступен или нет прав на таблицу/журнал. Изменение не подтверждено; повторяйте с тем же номером операции') from None
+            raise HTTPException(503, 'DEV временно недоступен или нет прав на таблицу, бэкап или журнал. Изменение не подтверждено; повторяйте с тем же номером операции') from None
 
     @router.get('/tables')
     def tables(request: Request):

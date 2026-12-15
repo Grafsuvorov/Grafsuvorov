@@ -5,6 +5,13 @@ from sqlalchemy import text
 
 TABLE_KEY = 'bi-users'
 TABLE_NAME = 'rls.rls_bi_users'
+BACKUP_TABLE = 'tech_etl.app_support_bi_users_backup'
+BACKUP_DDL = '''CREATE TABLE IF NOT EXISTS tech_etl.app_support_bi_users_backup (
+    ad_user varchar(500), "role" varchar(500), role_descr varchar(500),
+    "timestamp" date, is_deleted boolean,
+    backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
+    backup_created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (ad_user)'''
 COLUMNS = ('ad_user', 'role', 'role_descr', 'timestamp', 'is_deleted')
 SELECT_COLUMNS = 'ad_user, "role", role_descr, "timestamp", is_deleted'
 AUDIT_DDL = '''CREATE TABLE IF NOT EXISTS tech_etl.app_support_change (
@@ -89,6 +96,18 @@ def apply(engine, *, operation_id, user, action, before, after, reason, confirma
                 raise EditConflict('Идентификатор операции уже использован для другого изменения')
             return {'status': 'saved', 'operation_id': operation_id, 'replayed': True}
         _preview(conn, action, before, after)
+        exists = conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_support_bi_users_backup'")).scalar()
+        if not exists:
+            conn.execute(text(BACKUP_DDL))
+        # Replace the last full snapshot only for a new, validated operation.
+        # DELETE and INSERT are transactional: any later failure restores both
+        # the previous backup and the live data. The live-table lock above also
+        # prevents concurrent writers while taking this snapshot.
+        conn.execute(text('DELETE FROM tech_etl.app_support_bi_users_backup'))
+        conn.execute(text('''INSERT INTO tech_etl.app_support_bi_users_backup
+            (ad_user, "role", role_descr, "timestamp", is_deleted, backup_operation_id, backup_actor_email)
+            SELECT ad_user, "role", role_descr, "timestamp", is_deleted, :id, :email
+            FROM rls.rls_bi_users'''), {'id': operation_id, 'email': user.email})
         if action == 'insert':
             result = conn.execute(text('''INSERT INTO rls.rls_bi_users
                 (ad_user, "role", role_descr, "timestamp", is_deleted)

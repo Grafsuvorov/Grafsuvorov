@@ -5,13 +5,17 @@ from sqlalchemy import text
 
 TABLE_KEY = 'bi-users'
 TABLE_NAME = 'rls.rls_bi_users'
-BACKUP_TABLE = 'tech_etl.app_support_bi_users_backup'
-BACKUP_DDL = '''CREATE TABLE IF NOT EXISTS tech_etl.app_support_bi_users_backup (
+BACKUP_TABLE = 'rls.app_support_bi_users_backup'
+BACKUP_DDL = '''CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup (
     ad_user varchar(500), "role" varchar(500), role_descr varchar(500),
     "timestamp" date, is_deleted boolean,
     backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
     backup_created_at timestamptz NOT NULL DEFAULT now()
 ) DISTRIBUTED BY (ad_user)'''
+BACKUP_STATE_DDL = '''CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup_state (
+    id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (id)'''
 COLUMNS = ('ad_user', 'role', 'role_descr', 'timestamp', 'is_deleted')
 SELECT_COLUMNS = 'ad_user, "role", role_descr, "timestamp", is_deleted'
 AUDIT_DDL = '''CREATE TABLE IF NOT EXISTS tech_etl.app_support_change (
@@ -32,6 +36,94 @@ def encoded(value):
 
 def clean_row(value):
     return {key: value.get(key) for key in COLUMNS}
+
+
+def _exists(conn, schema, table):
+    return conn.execute(text(f"SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='{schema}' AND tablename='{table}'")).scalar()
+
+
+def _take_backup(conn, operation_id, email):
+    if not _exists(conn, 'rls', 'app_support_bi_users_backup'):
+        conn.execute(text(BACKUP_DDL))
+    if not _exists(conn, 'rls', 'app_support_bi_users_backup_state'):
+        conn.execute(text(BACKUP_STATE_DDL))
+    conn.execute(text('LOCK TABLE rls.app_support_bi_users_backup IN EXCLUSIVE MODE'))
+    conn.execute(text('DELETE FROM rls.app_support_bi_users_backup'))
+    conn.execute(text('''INSERT INTO rls.app_support_bi_users_backup
+        (ad_user, "role", role_descr, "timestamp", is_deleted, backup_operation_id, backup_actor_email)
+        SELECT ad_user, "role", role_descr, "timestamp", is_deleted, :id, :email
+        FROM rls.rls_bi_users'''), {'id': operation_id, 'email': email})
+    # A separate manifest distinguishes a valid empty snapshot from no backup.
+    conn.execute(text('DELETE FROM rls.app_support_bi_users_backup_state'))
+    conn.execute(text('INSERT INTO rls.app_support_bi_users_backup_state(id,operation_id,actor_email) VALUES (1,:id,:email)'),
+                 {'id': operation_id, 'email': email})
+
+
+def _fingerprint(rows):
+    return hashlib.sha256(encoded(sorted(encoded(clean_row(row)) for row in rows)).encode()).hexdigest()
+
+
+def _backup_snapshot(conn):
+    if not _exists(conn, 'rls', 'app_support_bi_users_backup'):
+        return {'available': False}, [], []
+    conn.execute(text('LOCK TABLE rls.app_support_bi_users_backup IN SHARE MODE'))
+    info = None
+    if _exists(conn, 'rls', 'app_support_bi_users_backup_state'):
+        info = conn.execute(text('SELECT operation_id,actor_email,created_at FROM rls.app_support_bi_users_backup_state WHERE id=1')).mappings().first()
+    backup = [dict(row) for row in conn.execute(text('SELECT * FROM rls.app_support_bi_users_backup')).mappings().all()]
+    if not info and backup:  # Existing nonempty snapshots from the first version.
+        info = {'operation_id': backup[0]['backup_operation_id'], 'actor_email': backup[0]['backup_actor_email'],
+                'created_at': backup[0]['backup_created_at']}
+    if not info:
+        return {'available': False}, [], []
+    current = [dict(row) for row in conn.execute(text('SELECT ' + SELECT_COLUMNS + ' FROM rls.rls_bi_users')).mappings().all()]
+    return {'available': True, 'table': TABLE_NAME, 'backup_table': BACKUP_TABLE, **dict(info),
+            'backup_hash': hashlib.sha256((str(info['operation_id']) + _fingerprint(backup)).encode()).hexdigest(),
+            'current_hash': _fingerprint(current), 'backup_count': len(backup), 'current_count': len(current),
+            'backup_sample': [clean_row(row) for row in backup[:20]], 'current_sample': current[:20]}, backup, current
+
+
+def backup_preview(engine):
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL lock_timeout='3s'"))
+        conn.execute(text("SET LOCAL statement_timeout='15s'"))
+        conn.execute(text('LOCK TABLE rls.rls_bi_users IN SHARE MODE'))
+        return _backup_snapshot(conn)[0]
+
+
+def restore(engine, *, operation_id, user, backup_hash, current_hash, reason, confirmation):
+    if confirmation != TABLE_NAME:
+        raise ValueError('Для восстановления введите полное имя таблицы ' + TABLE_NAME)
+    digest = hashlib.sha256(encoded({'table': TABLE_NAME, 'action': 'restore', 'backup_hash': backup_hash,
+                                    'current_hash': current_hash, 'reason': reason}).encode()).hexdigest()
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL lock_timeout='3s'"))
+        conn.execute(text("SET LOCAL statement_timeout='15s'"))
+        if not _exists(conn, 'tech_etl', 'app_support_change'):
+            conn.execute(text(AUDIT_DDL))
+        conn.execute(text('LOCK TABLE rls.rls_bi_users IN EXCLUSIVE MODE'))
+        previous = conn.execute(text('SELECT actor_email,request_hash FROM tech_etl.app_support_change WHERE operation_id=:id'), {'id':operation_id}).mappings().first()
+        if previous:
+            if previous['actor_email'] != user.email or previous['request_hash'] != digest:
+                raise EditConflict('Идентификатор операции уже использован для другого изменения')
+            return {'status': 'restored', 'operation_id': operation_id, 'replayed': True}
+        snapshot, backup, current = _backup_snapshot(conn)
+        if not snapshot['available']:
+            raise EditConflict('Бэкап ещё не создан')
+        if snapshot['backup_hash'] != backup_hash or snapshot['current_hash'] != current_hash:
+            raise EditConflict('Таблица или бэкап изменились. Обновите предпросмотр восстановления')
+        _take_backup(conn, operation_id, user.email)
+        conn.execute(text('DELETE FROM rls.rls_bi_users'))
+        if backup:
+            conn.execute(text('''INSERT INTO rls.rls_bi_users (ad_user,"role",role_descr,"timestamp",is_deleted)
+                VALUES (:ad_user,:role,:role_descr,:timestamp,:is_deleted)'''), [clean_row(row) for row in backup])
+        conn.execute(text('''INSERT INTO tech_etl.app_support_change
+            (operation_id,actor_email,actor_role,table_name,action,reason,request_hash,before_value,after_value)
+            VALUES (:id,:email,:role,:table,'restore',:reason,:hash,:before,:after)'''),
+            {'id':operation_id, 'email':user.email, 'role':user.role, 'table':TABLE_NAME, 'reason':reason, 'hash':digest,
+             'before':encoded({'row_count':len(current),'fingerprint':current_hash}),
+             'after':encoded({'row_count':len(backup),'fingerprint':_fingerprint(backup),'restored_backup_operation_id':snapshot['operation_id']})})
+    return {'status':'restored','operation_id':operation_id,'replayed':False,'row_count':len(backup)}
 
 
 def list_rows(engine, search='', offset=0):
@@ -96,18 +188,7 @@ def apply(engine, *, operation_id, user, action, before, after, reason, confirma
                 raise EditConflict('Идентификатор операции уже использован для другого изменения')
             return {'status': 'saved', 'operation_id': operation_id, 'replayed': True}
         _preview(conn, action, before, after)
-        exists = conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_support_bi_users_backup'")).scalar()
-        if not exists:
-            conn.execute(text(BACKUP_DDL))
-        # Replace the last full snapshot only for a new, validated operation.
-        # DELETE and INSERT are transactional: any later failure restores both
-        # the previous backup and the live data. The live-table lock above also
-        # prevents concurrent writers while taking this snapshot.
-        conn.execute(text('DELETE FROM tech_etl.app_support_bi_users_backup'))
-        conn.execute(text('''INSERT INTO tech_etl.app_support_bi_users_backup
-            (ad_user, "role", role_descr, "timestamp", is_deleted, backup_operation_id, backup_actor_email)
-            SELECT ad_user, "role", role_descr, "timestamp", is_deleted, :id, :email
-            FROM rls.rls_bi_users'''), {'id': operation_id, 'email': user.email})
+        _take_backup(conn, operation_id, user.email)
         if action == 'insert':
             result = conn.execute(text('''INSERT INTO rls.rls_bi_users
                 (ad_user, "role", role_descr, "timestamp", is_deleted)

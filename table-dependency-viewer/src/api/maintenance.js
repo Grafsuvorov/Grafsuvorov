@@ -3,6 +3,8 @@ export const supportApi = {
   tables: () => apiClient.get('/api/support/tables'),
   rows: (id, params) => apiClient.get(`/api/support/tables/${encodeURIComponent(id)}`, { params }),
   history: (id) => apiClient.get(`/api/support/tables/${encodeURIComponent(id)}/history`),
+  backup: (id) => apiClient.get(`/api/support/tables/${encodeURIComponent(id)}/backup`),
+  restore: (id, body) => apiClient.post(`/api/support/tables/${encodeURIComponent(id)}/restore`, body),
   preview: (id, body) => apiClient.post(`/api/support/tables/${encodeURIComponent(id)}/preview`, body),
   apply: (id, body) => apiClient.post(`/api/support/tables/${encodeURIComponent(id)}/apply`, body),
 };

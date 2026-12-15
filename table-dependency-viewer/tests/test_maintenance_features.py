@@ -41,12 +41,15 @@ class Connection:
         sql=str(query);self.owner.sql.append(sql)
         if self.owner.fail_audit and sql.startswith('INSERT INTO tech_etl.app_support_change'):
             raise RuntimeError('audit failure')
-        if self.owner.fail_backup and sql.startswith('INSERT INTO tech_etl.app_support_bi_users_backup'):
+        if self.owner.fail_backup and sql.startswith('INSERT INTO rls.app_support_bi_users_backup'):
             raise RuntimeError('backup failure')
+        if self.owner.fail_restore_insert and sql.startswith('INSERT INTO rls.rls_bi_users'):
+            raise RuntimeError('restore insert failure')
         if sql.startswith(('SET LOCAL','LOCK TABLE')):return Result()
         if 'FROM pg_catalog.pg_tables' in sql:
             table=re.search("tablename='([^']+)'",sql)[1]
-            return Result([{'exists':1}]) if self.conn.exec_driver_sql("SELECT name FROM tech_etl.sqlite_master WHERE name=?",(table,)).first() else Result()
+            schema=re.search("schemaname='([^']+)'",sql)[1]
+            return Result([{'exists':1}]) if self.conn.exec_driver_sql(f"SELECT name FROM {schema}.sqlite_master WHERE name=?",(table,)).first() else Result()
         sql=re.sub(r' DISTRIBUTED BY \([^)]*\)','',sql)
         sql=sql.replace('DEFAULT now()','DEFAULT CURRENT_TIMESTAMP')
         sql=sql.replace("created_at < now()-interval '20 minutes'", "created_at < datetime('now','-20 minutes')")
@@ -62,7 +65,7 @@ class Connection:
 class DB:
     def __init__(self):
         self.engine=create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False})
-        self.sql=[];self.fail_audit=False;self.fail_backup=False
+        self.sql=[];self.fail_audit=False;self.fail_backup=False;self.fail_restore_insert=False
         with self.engine.begin() as conn:
             for schema in ('rls','tech_etl','pg_catalog','dm'):
                 conn.exec_driver_sql(f"ATTACH DATABASE ':memory:' AS {schema}")
@@ -105,7 +108,7 @@ class SupportTests(unittest.TestCase):
     def call(self,path,payload):return self.client.post('/api/support/tables/bi-users/'+path,json=payload,headers=self.headers)
     def backup(self):
         with self.db.connect() as conn:
-            return conn.execute('SELECT * FROM tech_etl.app_support_bi_users_backup ORDER BY ad_user').mappings().all()
+            return conn.execute('SELECT * FROM rls.app_support_bi_users_backup ORDER BY ad_user').mappings().all()
     def test_backup_replaces_full_snapshot_and_replay_does_not_replace_it(self):
         first=self.payload()
         self.assertEqual(self.call('apply',first).status_code,200)
@@ -139,6 +142,64 @@ class SupportTests(unittest.TestCase):
             setattr(self.db,failure,False)
             self.assertEqual(self.backup(),snapshot)
             self.assertEqual(self.db.rows(),live)
+    def restore_preview(self):
+        return self.client.get('/api/support/tables/bi-users/backup',headers=self.headers).json()
+    def restore_body(self, snapshot):
+        return dict(operation_id=str(uuid4()),backup_hash=snapshot['backup_hash'],current_hash=snapshot['current_hash'],
+                    reason='Восстановить ошибочно изменённые данные',confirmation='rls.rls_bi_users')
+    def test_restore_empty_backup_is_valid_audited_and_replay_safe(self):
+        self.assertFalse(self.restore_preview()['available'])
+        self.assertEqual(self.call('apply',self.payload()).status_code,200)
+        snapshot=self.restore_preview()
+        self.assertTrue(snapshot['available']);self.assertEqual(snapshot['backup_count'],0)
+        body=self.restore_body(snapshot)
+        self.assertEqual(self.call('restore',body).status_code,200)
+        self.assertEqual(self.db.rows(),[])
+        saved=self.backup();self.assertEqual(saved[0]['ad_user'],'KomlevDA')
+        self.assertTrue(self.call('restore',body).json()['replayed'])
+        self.assertEqual(self.backup(),saved)
+        log=self.client.get('/api/support/tables/bi-users/history',headers=self.headers).json()['items']
+        restored=next(row for row in log if row['action']=='restore')
+        self.assertEqual(restored['before']['row_count'],1)
+        self.assertEqual(restored['after']['row_count'],0)
+        # Restoring again reverses the restore, including all five original fields.
+        self.assertEqual(self.call('restore',self.restore_body(self.restore_preview())).status_code,200)
+        self.assertEqual(support.clean_row(self.db.rows()[0]),self.payload()['after'])
+    def test_restore_rejects_stale_backup_or_live_data_and_wrong_confirmation(self):
+        self.call('apply',self.payload())
+        body=self.restore_body(self.restore_preview())
+        self.assertEqual(self.call('restore',{**body,'confirmation':'yes'}).status_code,400)
+        with self.db.begin() as conn:
+            conn.execute("UPDATE rls.rls_bi_users SET role_descr='external edit'")
+        self.assertEqual(self.call('restore',body).status_code,409)
+        body=self.restore_body(self.restore_preview())
+        other=self.payload();other['after']['ad_user']='Other';other['confirmation']='Other'
+        self.call('apply',other)
+        self.assertEqual(self.call('restore',body).status_code,409)
+        self.assertEqual(len(self.db.rows()),2)
+    def test_restore_rollback_on_failure_and_role_gate(self):
+        self.call('apply',self.payload())
+        # Add a second row so restoration inserts a nonempty backup.
+        other=self.payload();other['after']['ad_user']='Other';other['confirmation']='Other'
+        self.call('apply',other)
+        body=self.restore_body(self.restore_preview());live=self.db.rows();saved=self.backup()
+        for failure in ('fail_backup','fail_audit','fail_restore_insert'):
+            setattr(self.db,failure,True)
+            self.assertEqual(self.call('restore',body).status_code,503)
+            setattr(self.db,failure,False)
+            self.assertEqual(self.db.rows(),live);self.assertEqual(self.backup(),saved)
+        for role in ('analyst','engineer'):
+            response=self.client.post('/api/support/tables/bi-users/restore',json=body,headers={'x-test-role':role})
+            self.assertEqual(response.status_code,403)
+        self.headers={'x-test-role':'admin'}
+        self.assertEqual(self.call('restore',body).status_code,200)
+        self.assertEqual(len(self.db.rows()),1)
+    def test_restore_preserves_nulls_and_duplicate_rows(self):
+        with self.db.begin() as conn:
+            conn.execute('INSERT INTO rls.rls_bi_users(ad_user) VALUES (NULL),(NULL)')
+        self.call('apply',self.payload())
+        self.assertEqual(self.call('restore',self.restore_body(self.restore_preview())).status_code,200)
+        self.assertEqual(self.db.rows(),[{k:None for k in support.COLUMNS}]*2)
     def test_role_gate_unknown_table_and_extra_fields(self):
         for role in ('analyst','engineer'):
             self.assertEqual(self.client.get('/api/support/tables',headers={'x-test-role':role}).status_code,403)

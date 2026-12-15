@@ -13,10 +13,22 @@ CREATE TABLE IF NOT EXISTS tech_etl.app_key_change_request (
  id text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), actor text NOT NULL,
  state text NOT NULL, plan text NOT NULL, issue text, result text
 ) DISTRIBUTED BY (id);
-CREATE TABLE IF NOT EXISTS tech_etl.app_support_bi_users_backup (
+-- Перенос бэкапа предыдущей версии, если новая таблица ещё не создана.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_support_bi_users_backup')
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='rls' AND tablename='app_support_bi_users_backup') THEN
+        ALTER TABLE tech_etl.app_support_bi_users_backup SET SCHEMA rls;
+    END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup (
     ad_user varchar(500), "role" varchar(500), role_descr varchar(500),
     "timestamp" date, is_deleted boolean,
     backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
     backup_created_at timestamptz NOT NULL DEFAULT now()
 ) DISTRIBUTED BY (ad_user);
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup_state (
+    id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (id);
 COMMIT;

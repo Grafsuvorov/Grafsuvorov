@@ -36,6 +36,17 @@ class Edit(BaseModel):
         extra = 'forbid'
 
 
+class Restore(BaseModel):
+    operation_id: UUID
+    backup_hash: str = Field(..., pattern=r'^[a-f0-9]{64}$')
+    current_hash: str = Field(..., pattern=r'^[a-f0-9]{64}$')
+    reason: str = Field(..., min_length=5, max_length=500)
+    confirmation: str
+
+    class Config:
+        extra = 'forbid'
+
+
 def build_support_router(get_user, get_engine):
     router = APIRouter(prefix='/api/support', tags=['support'])
 
@@ -67,7 +78,7 @@ def build_support_router(get_user, get_engine):
         authorized(request)
         return {'environment': 'DEV', 'items': [{'id': service.TABLE_KEY, 'name': service.TABLE_NAME,
             'title': 'Доступ пользователей BI', 'description': 'Пользователи, роли и признак удаления',
-            'actions': ['insert', 'update']}]}
+            'actions': ['insert', 'update', 'restore']}]}
 
     @router.get('/tables/{table}')
     def rows(table: str, request: Request, search: str = Query('', max_length=150), offset: int = Query(0, ge=0, le=100000)):
@@ -78,6 +89,20 @@ def build_support_router(get_user, get_engine):
     def history(table: str, request: Request):
         authorized(request); checked(table)
         return run(lambda: {'items': service.history(get_engine())})
+
+    @router.get('/tables/{table}/backup')
+    def backup(table: str, request: Request):
+        authorized(request); checked(table)
+        return run(lambda: service.backup_preview(get_engine()))
+
+    @router.post('/tables/{table}/restore')
+    def restore(table: str, payload: Restore, request: Request):
+        user = authorized(request); checked(table)
+        if len(payload.reason.strip()) < 5:
+            raise HTTPException(400, 'Укажите причину восстановления')
+        return run(lambda: service.restore(get_engine(), operation_id=str(payload.operation_id), user=user,
+            backup_hash=payload.backup_hash, current_hash=payload.current_hash,
+            reason=payload.reason.strip(), confirmation=payload.confirmation))
 
     def args(payload):
         after = payload.after.model_dump()

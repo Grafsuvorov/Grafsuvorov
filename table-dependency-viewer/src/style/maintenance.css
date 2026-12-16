@@ -16,3 +16,15 @@
   body:has(.maintenance-page) .topnav-right{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-start;max-width:100%;min-width:0}
   body:has(.maintenance-page) .auth-pill{max-width:100%;overflow-wrap:anywhere}
 }
+/* Keep task metadata aligned: a short direction field followed by a full-width reason. */
+.maintenance-fields.key-task-fields{grid-template-columns:minmax(0,1fr);max-width:820px;gap:18px;margin-top:24px}
+.key-task-fields label{align-content:start;gap:8px}.key-task-fields input{min-height:44px}.key-task-fields textarea{min-height:104px}
+.maintenance-target-label{display:grid;gap:8px;flex:1;min-width:200px;font-size:12px;color:#a9bad0}.maintenance-toolbar:has(.maintenance-target-label){align-items:flex-end;margin-top:20px}
+.maintenance-target-label>.suggestion-input{width:100%}.maintenance-toolbar .suggestion-input input{min-width:0}
+.key-change-comparison{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);align-items:stretch;gap:12px;margin:20px 0}
+.key-change-comparison>div{padding:18px;border:1px solid var(--border,#344156);border-radius:12px;background:var(--surface-panel,#152237)}
+.key-change-comparison>div:last-child{border-color:#38bdf84d;background:#38bdf808}.key-change-comparison>div>span{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted,#94a3b8)}
+.key-change-comparison p{display:grid;gap:6px;margin:12px 0 0;overflow-wrap:anywhere}.key-change-comparison small{color:var(--muted,#94a3b8)}.key-change-comparison code{white-space:normal;font-size:14px}
+.key-change-arrow{align-self:center;justify-self:center;font-size:22px;color:var(--muted,#94a3b8)}
+@media(max-width:640px){.maintenance-target-label{min-width:0;flex-basis:100%}.key-change-comparison{grid-template-columns:minmax(0,1fr)}.key-change-arrow{transform:rotate(90deg)}.maintenance-fields.key-task-fields{max-width:100%}}
+.maintenance-page a{color:#7dd3fc;text-decoration-color:#7dd3fc66;text-underline-offset:3px}.maintenance-page a:hover{color:#bae6fd}

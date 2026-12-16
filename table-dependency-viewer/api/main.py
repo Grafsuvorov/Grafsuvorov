@@ -15195,11 +15195,12 @@ def _key_change_context(mode, schema, table):
 
 
 def _key_change_issue(user, plan):
+    from .services.key_changes import key_change_description
     deps=_prototype_issue_workflow_dependencies()
     options=dict(base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
         token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
-        ssl_verify=deps.youtrack_ssl_verify,summary=f"Изменить ключ {plan['schema']}.{plan['table']}",
-        description=f"Автор: {user.email}\nПричина: {plan['reason']}\nСтарые ключи: {json.dumps(plan['old_keys'],ensure_ascii=False)}\nНовый ключ: {', '.join(plan['keys'])}\nПроверены дубли и NULL в DEV. Изменяются metadata и DQ, без ALTER TABLE.",
+        ssl_verify=deps.youtrack_ssl_verify,summary=f"Изменение ключа таблицы {plan['schema']}.{plan['table']}",
+        description=key_change_description(user, plan),
         direction=plan['direction'],direction_field_name=deps.direction_field_name,
         business_key_changed=True,business_key_changed_field_name=deps.business_key_changed_field_name,
         default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,

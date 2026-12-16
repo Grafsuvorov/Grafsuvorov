@@ -21,6 +21,31 @@ def encoded(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
 
 
+def key_change_description(user, plan):
+    target = f"{plan['schema']}.{plan['table']}"
+    lines = ['## Изменение ключа таблицы', f'**Объект:** `{target}`',
+             f'**Контур:** {plan["mode"].upper()}', f'**Автор:** {user.email}',
+             f'**Дашборд / направление:** {plan["direction"]}', '', '## Что меняется', '**Было:**']
+    for repository, values in plan['old_keys'].items():
+        values = values if isinstance(values, list) else [values]
+        lines.append(f'- {repository}: ' + (', '.join(f'`{value}`' for value in values) or 'ключ не задан'))
+    lines.extend(['', '**Станет:** ' + ', '.join(f'`{value}`' for value in plan['keys']),
+                  '', '## Причина изменения', plan['reason'], '', '## Что сделать при релизе',
+                  '- Обновить ключ в YAML объектов по diff MR.',
+                  '- Обновить проверку дублей DQ для нового набора полей.',
+                  '- После релиза проверить уникальность и отсутствие NULL по новому ключу.',
+                  '', '## Проверка в DEV'])
+    checks = plan.get('checks') or {}
+    if checks:
+        lines.extend([f'Строк: {checks.get("row_count", "—")}.',
+                      f'Групп дублей: {checks.get("duplicate_groups", "—")}. Строк с NULL: {checks.get("null_rows", "—")}.'])
+    else:
+        lines.append('Выполнены проверки дублей и NULL по новому ключу.')
+    lines.extend(['', '## Файлы MR', *[f'- {file["repository"]}: `{file["path"]}`' for file in plan['files']],
+                  '', 'Изменяется логический ключ загрузки/DQ. Пересоздание таблицы и физический ALTER TABLE не выполняются.'])
+    return '\n'.join(lines)
+
+
 def quoted(value):
     return '"' + value.replace('"', '""') + '"'
 
@@ -127,6 +152,7 @@ class KeyChanges:
             return {'valid':False,'checks':counts,'message':'Новый ключ содержит дубли или NULL; задача не создаётся'}
         context = self.context(mode, counts['schema'], counts['table'])
         plan = make_plan(context, mode, counts['schema'], counts['table'], keys, reason, direction)
+        plan['checks'] = {key: counts[key] for key in ('row_count', 'duplicate_groups', 'null_rows')}
         operation = str(uuid4())
         with self.engine.begin() as conn:
             exists=conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_key_change_request'")).scalar()
@@ -180,6 +206,7 @@ class KeyChanges:
                     counts=check_keys(engine,plan['schema'],plan['table'],plan['keys'])
                 if counts['duplicate_groups'] or counts['null_rows']:
                     raise ValueError('Данные изменились: новый ключ содержит дубли или NULL')
+                plan['checks'] = {key: counts[key] for key in ('row_count', 'duplicate_groups', 'null_rows')}
         except Exception:
             self._save(operation,'issue_created' if issue else 'invalid', issue=issue)
             raise

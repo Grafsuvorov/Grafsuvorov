@@ -23,3 +23,8 @@ src/components/PrototypeSourceLoadPanel.jsx
 api/services/prototype_task_description.py
 api/services/stg_source_loader.py
 api/schemas/prototype_review.py
+src/components/ui/SuggestionInput.jsx
+src/style/suggestion-input.css
+src/components/HolidayPreview.jsx
+src/components/PrototypeSqlVariantMapping.jsx
+src/components/TeamDispatchBoard.jsx

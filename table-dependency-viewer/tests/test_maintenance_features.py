@@ -278,6 +278,20 @@ class KeyTests(unittest.TestCase):
         self.service=keys.KeyChanges(self.db,source,self.context,self.issue)
     def tearDown(self):self.db.close()
     def preview(self):return self.service.preview(self.actor,'khd','dm','orders',['NEW_KEY'],'Изменить ключ по заявке','Финансы')
+    def test_created_issue_explains_old_new_key_and_checked_data(self):
+        preview = self.preview()
+        with patch.object(keys, 'publish', return_value={'mr_url':'https://git.example/mr/1'}):
+            result = self.service.apply(self.actor, preview['operation_id'])
+        self.assertEqual(result['issue']['issue_id'], 'DWH-123')
+        actor, plan = self.issue.call_args.args
+        text = keys.key_change_description(actor, plan)
+        self.assertIn('**Объект:** `dm.orders`', text)
+        self.assertIn('dbt: `ID`', text)
+        self.assertIn('**Станет:** `NEW_KEY`', text)
+        self.assertIn('Изменить ключ по заявке', text)
+        self.assertIn('Строк: 2.', text)
+        self.assertIn('Групп дублей: 0.', text)
+        self.assertIn('registry.yml', text)
     def test_preview_keeps_source_tags_and_never_touches_business_data(self):
         preview=self.preview();self.assertTrue(preview['valid']);self.assertEqual(preview['checks']['duplicate_groups'],0)
         self.issue.assert_not_called()

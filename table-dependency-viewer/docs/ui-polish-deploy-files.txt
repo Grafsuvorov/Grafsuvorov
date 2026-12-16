@@ -1,0 +1,13 @@
+api/main.py
+api/services/key_changes.py
+src/components/Sidebar.jsx
+src/components/HolidayPreview.jsx
+src/components/KeyChangePage.jsx
+src/components/PrototypeSourceLoadPanel.jsx
+src/components/PrototypeSqlVariantMapping.jsx
+src/components/SupportPage.jsx
+src/components/TeamDispatchBoard.jsx
+src/components/ui/SuggestionInput.jsx
+src/style/navigation.css
+src/style/maintenance.css
+src/style/suggestion-input.css

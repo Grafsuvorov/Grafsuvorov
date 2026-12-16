@@ -1,3 +1,4 @@
+import SuggestionInput from "./ui/SuggestionInput.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { currentEmployees, parseObjects, recommendEngineers, STAGES } from "../utils/teamDispatch.js";
 import { formatLocalDateTime } from "../utils/datetime.js";
@@ -64,7 +65,7 @@ export default function TeamDispatchBoard({ data, loading, error, onRefresh }) {
     <section className="td-planner tw-panel" id="td-planner">
       <div className="tw-panel-title"><div><div className="tw-eyebrow">ПОДБОР ИСПОЛНИТЕЛЯ</div><h3>Новая задача → подходящие сотрудники</h3><p>Выберите задачу с доски или укажите объекты новой задачи. Рекомендации пересчитаются автоматически.</p></div></div>
       <div className="td-plan-grid"><div className="td-inputs">
-        <label>Задача из загруженного среза<input list="td-task-options" placeholder="Например, DWH-12407" value={taskId} onChange={(e) => setTaskId(e.target.value.trim().toUpperCase())} /><datalist id="td-task-options">{active.map((t) => <option key={t.issue_id} value={t.issue_id}>{t.summary}</option>)}</datalist></label>
+        <label>Задача из загруженного среза<SuggestionInput options={active.map(t=>({value:t.issue_id,description:t.summary}))} placeholder="Например, DWH-12407" value={taskId} onValueChange={value=>setTaskId(value.trim().toUpperCase())} /></label>
         <label>Объекты новой задачи<textarea rows={3} placeholder={"dm.sales_report\ndds.sales"} value={objectInput} onChange={(e) => setObjectInput(e.target.value)} /></label>
         <label>Что важнее<select value={strategy} onChange={(e) => setStrategy(e.target.value)}><option value="balanced">Баланс загрузки и связанных объектов</option><option value="capacity">Меньше текущей работы</option><option value="context">Уже работает с этими объектами</option></select></label>
         {chosen && <div className="td-selected"><div><strong>{chosen.issue_id}</strong> · {chosen.state}<button aria-label="Сбросить выбранную задачу" onClick={() => setTaskId("")}>×</button></div><p>{chosen.summary === chosen.issue_id ? "Описание пока не загружено" : chosen.summary}</p><small>Сейчас: {chosen.owner_name || chosen.assignee || "не назначена"}</small><div className="tw-objects">{chosen.objects.map((o) => <span key={o}>{o}</span>)}</div><div className="td-selected-meta">{chosen.estimate_hours ? `Оценка ${hours(chosen.estimate_hours)} · ` : "Без оценки · "}{chosen.direction || chosen.dashboard || "Направление не указано"}</div><a href={url(chosen.url)} target="_blank" rel="noreferrer">Открыть в YouTrack ↗</a></div>}

@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import SuggestionInput from "./ui/SuggestionInput.jsx";
 import { adminApi } from "../api/admin.js";
 import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
@@ -105,7 +106,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     <p className="muted">Функция создаёт или пересоздаёт эту таблицу в DEV контура {mode.toUpperCase()} и формирует SQL загрузки.</p>
     <div className="prototype-step-grid">
       <label className="prototype-step-field"><span className="slow-select-label">Схема target</span><select className="slow-entity-select" value={form.target_schema} onChange={(e) => change("target_schema", e.target.value)}><option>stg</option><option>dict_stg</option></select></label>
-      <label className="prototype-step-field"><span className="slow-select-label">Таблица target</span><input className="slow-entity-select" list={`source-tables-${rowId}`} value={form.target_table} onChange={(e) => change("target_table", e.target.value)} placeholder="Новая или существующая таблица" /><datalist id={`source-tables-${rowId}`}>{tables.map((t) => <option key={t.table_name} value={t.table_name} />)}</datalist>
+      <label className="prototype-step-field"><span className="slow-select-label">Таблица target</span><SuggestionInput className="slow-entity-select" aria-label="Таблица target" options={tables.map(t=>t.table_name)} value={form.target_table} onValueChange={value=>change("target_table",value)} placeholder="Новая или существующая таблица" />
         <span className="muted">{lookup?.status === "loading" ? "Проверяем target и подставляем параметры…" : lookup?.status === "found" ? `Параметры: ${lookup.metadataSource === "dbt" ? "dbt YAML" : lookup.metadataSource === "etl" ? "ETL YAML" : "сохранённые настройки не найдены"}. Поля: ${lookup.fieldsSource === "dev" ? "таблица в DEV, без системных колонок" : "таблицы в DEV нет, ALL"}.` : lookup?.status === "new" ? "Таблица не найдена в DEV — будет создана новая." : "Введите имя или выберите существующую таблицу из подсказок."}</span>
         {lookup?.status === "error" && <span className="page-error">Не удалось проверить target: {lookup.message}</span>}
       </label>

@@ -65,3 +65,15 @@ html[data-theme="holiday"] .shell-nav-item.active{color:#ffe49e;background:#ffd3
   .shell-header-left{flex:1}.shell-page-title{font-size:13px;color:var(--text-strong,#e2e8f0)}
   .shell-brand-mark{width:27px;height:27px}.shell-profile>summary{gap:4px;padding-right:4px}
 }
+/* Quiet topbar: keep the navigation palette and use a small warehouse mark. */
+.shell-header,html[data-theme="holiday"] .shell-header{background:#172237;border-bottom:1px solid #a7b9d31a;box-shadow:0 1px 0 #02061720}
+.shell-header-left{gap:14px}.shell-brand{font-size:14px;letter-spacing:.01em;gap:10px}.shell-brand-name>span{font-weight:400;color:#b3c1d4;margin-left:3px}
+.shell-brand-mark{border:0;border-radius:8px;background:#7dd3fc0b;color:#82d5e2;width:30px;height:30px}.shell-brand-mark svg{width:23px;height:23px}
+.shell-header-divider{border-color:#a7b9d329;margin-left:7px}.shell-page-title{color:#dae3ef;font-size:13px}
+.shell-profile>summary{border-color:#a7b9d31a;background:#a7b9d305;border-radius:9px;padding:4px 9px 4px 5px}.shell-avatar{border-radius:7px;background:#899db51f;color:#b5d3e8}
+.shell-profile-popover{background:#172237;border-color:#3b4a61}
+.holiday-profile-controls{padding:8px 9px 13px;border-bottom:1px solid var(--border,#344156);margin-bottom:5px}.holiday-profile-controls>span{display:block;margin-bottom:9px;font-size:11px;color:var(--muted,#94a3b8)}.holiday-profile-controls>div{display:flex;gap:7px}
+.shell-profile .holiday-profile-controls button{flex:1;min-height:32px;padding:6px 8px;border-radius:7px;border:1px solid #7188a43d;background:#8da3c00b;color:#c4d1e4;font:11px var(--font-sans,system-ui);box-shadow:none}
+.shell-app .holiday-preview-home{background:linear-gradient(115deg,#29374b,#23314d);border-color:#a6bfd23d;box-shadow:none}
+.shell-app .holiday-preview-home h2{font-family:var(--font-sans,system-ui);font-size:30px;font-style:normal;letter-spacing:-.025em;color:#e9eff7;text-shadow:none}
+@media(max-width:560px){.shell-header-left{gap:8px}.shell-header{padding-right:10px}}

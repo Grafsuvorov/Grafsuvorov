@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Grinch } from './HolidayCharacters.jsx';
 import HolidayLoadFeedback from './HolidayLoadFeedback.jsx';
 import { holidayGreeting } from '../utils/holidayTheme.js';
@@ -71,6 +72,8 @@ function HolidayGrinchPeek({ suppressed, onOpenGift }) {
 }
 
 export default function HolidayPreview({ home = false }) {
+  const [controlsTarget,setControlsTarget] = useState(null);
+  useEffect(()=>{setControlsTarget(document.getElementById('shell-season-controls'));},[home]);
   const [pageHidden, setPageHidden] = useState(() => document.hidden);
   useEffect(() => {
     const update = () => setPageHidden(document.hidden);
@@ -81,9 +84,10 @@ export default function HolidayPreview({ home = false }) {
   const [grinchOpen, setGrinchOpen] = useState(false);
   const [returned, setReturned] = useState(false);
   const giftRef = useRef(null);
+  const focusGift = () => { const details = giftRef.current?.closest('details'); (details && !details.open ? details.querySelector('summary') : giftRef.current)?.focus(); };
   useEffect(() => {
     if (!grinchOpen) return;
-    const close = (event) => { if (event.key === 'Escape') { setGrinchOpen(false); giftRef.current?.focus(); } };
+    const close = (event) => { if (event.key === 'Escape') { setGrinchOpen(false); focusGift(); } };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
   }, [grinchOpen]);
@@ -91,7 +95,7 @@ export default function HolidayPreview({ home = false }) {
     <HolidayLoadFeedback />
     <HolidayGrinchPeek suppressed={grinchOpen} onOpenGift={() => { setReturned(false); setGrinchOpen(true); }} />
     {snow && <div className="holiday-snow" data-paused={pageHidden ? "true" : "false"} aria-hidden="true">{Array.from({length:36},(_,i)=><i key={i} className={i%7===0?'holiday-snowflake':''} style={{'--x':`${(i*37+3)%100}%`,'--rest':`${(i*23)%100}%`,'--delay':`${-i*1.7}s`,'--duration':`${10+i%14}s`,'--size':`${2+i%5}px`,'--drift':`${i%2===0?45:-65}px`}}>{i%7===0?'❄':null}</i>)}</div>}
-    <section className={`holiday-preview ${home?'holiday-preview-home':''}`} aria-label="Новогоднее оформление">
+    {home&&<section className="holiday-preview holiday-preview-home" aria-label="Новогоднее оформление">
       <div className="holiday-preview-copy">
         <span className="holiday-preview-year">✦ {new Date().getMonth()===0?new Date().getFullYear():new Date().getFullYear()+1}</span>
         <h2>{holidayGreeting()}</h2>
@@ -102,9 +106,13 @@ export default function HolidayPreview({ home = false }) {
       </div>
       <div className="holiday-preview-art"><span className="holiday-scene-halo"/><HolidayTree className="holiday-tree"/><span className="holiday-scene-spark holiday-spark-one">✧</span><span className="holiday-scene-spark holiday-spark-two">✦</span></div>
       <div className="holiday-hanging-bauble holiday-bauble-red" aria-hidden="true"/><div className="holiday-hanging-bauble holiday-bauble-gold" aria-hidden="true"/>
-    </section>
+    </section>}
+    {!home&&controlsTarget&&createPortal(<div className="holiday-profile-controls"><span>Праздничные эффекты</span><div>
+      <button type="button" className="holiday-snow-toggle" aria-pressed={snow} onClick={()=>setSnow(value=>{localStorage.setItem('tdv_holiday_snow',value?'off':'on');return !value;})}>❄ Снег {snow?'вкл':'выкл'}</button>
+      <button type="button" ref={giftRef} className="holiday-gift-button" aria-label="Открыть подарок" aria-expanded={grinchOpen} onClick={()=>{setReturned(false);setGrinchOpen(true);const details=controlsTarget.closest('details');if(details)details.open=false;}}>🎁 <span>Подарок</span></button>
+    </div></div>,controlsTarget)}
     {grinchOpen&&<aside className="holiday-grinch-card" aria-label="Гринч и подарки">
-      <button type="button" className="holiday-grinch-close" aria-label="Закрыть Гринча" onClick={()=>{setGrinchOpen(false);giftRef.current?.focus();}}>×</button>
+      <button type="button" className="holiday-grinch-close" aria-label="Закрыть Гринча" onClick={()=>{setGrinchOpen(false);focusGift();}}>×</button>
       <Grinch/>
       <div className="holiday-grinch-copy"><strong>{returned?'Ладно, забирай.':'Подарки? Какие подарки?'}</strong><p role="status">{returned?'Но печенье оставь мне. 🍪':'Я тут просто мимо проходил…'}</p>
         {!returned?<button type="button" className="holiday-return-gifts" onClick={()=>setReturned(true)}>Верни подарки!</button>:<span className="holiday-returned-gifts" aria-label="Подарки возвращены">🎁 🎁 🎁</span>}

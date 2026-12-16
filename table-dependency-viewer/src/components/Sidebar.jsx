@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import '../style/app.css';
 import '../style/navigation.css';
+import '../style/suggestion-input.css';
 
 const paths = {
   menu: 'M4 6h16M4 12h16M4 18h16', chevron: 'm14 7-5 5 5 5', close: 'm6 6 12 12M6 18 18 6',
@@ -105,7 +106,7 @@ export default function Sidebar({ currentPath, onChangeView, authEnabled, userPr
     <header className="shell-header">
       <div className="shell-header-left">
         <button ref={menuButton} type="button" className="shell-icon-button" aria-label={mobile ? (mobileOpen ? 'Закрыть меню' : 'Открыть меню') : (collapsed ? 'Развернуть меню' : 'Свернуть меню')} aria-controls="application-navigation" aria-expanded={mobile ? mobileOpen : !collapsed} onClick={() => mobile ? setMobileOpen(value => !value) : setCollapsed(value => !value)}><Icon name="menu"/></button>
-        <NavLink to="/" className="shell-brand" aria-label="DWH Контроль — главная"><span className={`shell-brand-mark${festive ? ' festive' : ''}`} aria-hidden="true">{festive ? '✦' : 'DW'}</span><span className="shell-brand-name">DWH Контроль</span></NavLink>
+        <NavLink to="/" className="shell-brand" aria-label="DWH Контроль — главная"><span className="shell-brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="m14 3 10 5.5L14 14 4 8.5 14 3Z" fill="currentColor" opacity=".85"/><path d="m4 13 10 5.5L24 13M4 18l10 5.5L24 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></span><span className="shell-brand-name">DWH <span>Контроль</span></span></NavLink>
         <span className="shell-header-divider" aria-hidden="true"/>
         <span className="shell-page-title" title={pageTitle}>{pageTitle}</span>
       </div>
@@ -115,6 +116,7 @@ export default function Sidebar({ currentPath, onChangeView, authEnabled, userPr
           {signedIn && <div className="shell-profile-info"><strong>{userName}</strong><span>{roleLabel}</span></div>}
           {signedIn && <NavLink to="/account" onClick={navigateFromSidebar}><Icon name="user"/>Мой профиль</NavLink>}
           <div className="shell-theme"><span>Оформление</span><div><button type="button" aria-pressed={festive} onClick={() => onThemeChange?.('holiday')}>✦ Новогодняя</button><button type="button" aria-pressed={currentTheme === 'dark'} onClick={() => onThemeChange?.('dark')}>Тёмная</button></div></div>
+          {festive&&<div id="shell-season-controls" className="shell-season-controls"/>}
           {signedIn ? <button type="button" className="shell-logout" onClick={() => { profile.current.open = false; onLogout?.(); }}>Выйти из аккаунта</button> : authEnabled && <NavLink to="/login" onClick={navigateFromSidebar}>Войти</NavLink>}
         </div>
       </details>

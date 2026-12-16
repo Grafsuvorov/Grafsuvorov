@@ -25,24 +25,41 @@ def yaml_repo_path(entity_name: str, schema_name: str, table_name: str) -> str:
     return posix_join(Path(ENTITY_META_GIT_META_ROOT).as_posix().strip("/"), str(entity_name or "").strip(), str(schema_name or "").strip(), table_directory, "meta_data_file.yaml")
 
 
-def dbt_registry_path(schema_name: str, table_name: str) -> str:
-    schema_name_norm = str(schema_name or "").strip().lower()
+def sorted_entity_names(values) -> list[str]:
+    candidates = re.split(r'[,;\n]+', values) if isinstance(values, str) else values or []
+    unique = {}
+    for candidate in candidates:
+        name = str(candidate).strip()
+        if not name:
+            continue
+        if not re.fullmatch(r'\w[\w .-]*', name):
+            raise ValueError('Некорректное имя сущности для каталога dbt: ' + name)
+        unique.setdefault(name.casefold(), name)
+    return sorted(unique.values(), key=lambda name: (name.casefold(), name))
+
+
+def dbt_registry_path(schema_name: str, table_name: str, entity_name: str | None = None) -> str:
+    schema_name_norm = str(schema_name or "").strip().strip('"').lower()
+    if not re.fullmatch(r'[a-z_][a-z0-9_]*', schema_name_norm):
+        raise ValueError('Некорректная схема каталога dbt')
     # A quoted Greenplum relation may contain `/`.  It remains unchanged in
     # the registry content and dbt alias, but must never create subfolders in
     # a Git file path.
-    table_name_norm = _object_directory_name(table_name) or str(table_name or "").strip().lower()
-    return posix_join(str(DBT_REGISTRY_ROOT or "dbt_greenplum_elt/models_metadata").strip("/"), schema_name_norm, f"{schema_name_norm}.{table_name_norm}.yml")
+    table_name_norm = _object_directory_name(table_name)
+    if not table_name_norm:
+        raise ValueError('Невозможно сформировать безопасное имя файла dbt для таблицы')
+    parts = [str(DBT_REGISTRY_ROOT or "dbt_greenplum_elt/models_metadata").strip("/"), schema_name_norm]
+    if entity_name is not None:
+        names = sorted_entity_names([entity_name])
+        if not names:
+            raise ValueError('Укажите сущность для каталога dbt')
+        parts.append(names[0])
+    return posix_join(*parts, f"{schema_name_norm}.{table_name_norm}.yml")
 
 
-def dbt_model_sql_path(schema_name: str, table_name: str) -> str:
+def dbt_model_sql_path(schema_name: str, table_name: str, entity_name: str | None = None) -> str:
     """Path of the SQL model stored alongside the dbt metadata registry."""
-    schema_name_norm = str(schema_name or "").strip().lower()
-    table_name_norm = _object_directory_name(table_name) or str(table_name or "").strip().lower()
-    return posix_join(
-        str(DBT_REGISTRY_ROOT or "dbt_greenplum_elt/models_metadata").strip("/"),
-        schema_name_norm,
-        f"{schema_name_norm}.{table_name_norm}.sql",
-    )
+    return dbt_registry_path(schema_name, table_name, entity_name).rsplit('.', 1)[0] + '.sql'
 
 
 def dbt_variant_sql_path(schema_name: str, table_name: str, entity_name: str) -> str:

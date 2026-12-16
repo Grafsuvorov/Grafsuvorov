@@ -109,9 +109,13 @@ def make_plan(context, mode, schema, table, keys, reason, direction):
     for item in context['files']:
         before = item['before']
         if item['kind'] == 'dbt':
-            after = replace_key(before, 'unique_key', keys, 2)
+            after = replace_key(item.get('template') or before, 'unique_key', keys, 2)
         elif item['kind'] == 'etl':
             after = replace_key(before, 'key_attributes', keys)
+        elif item['kind'] == 'copy':
+            after = item['after']
+        elif item['kind'] == 'delete':
+            after = None
         else:
             after = update_duplicates_model(before, keys) if before else build_duplicates_model({'key_attributes':keys})
         if before != after:
@@ -160,7 +164,7 @@ class KeyChanges:
             conn.execute(text("INSERT INTO tech_etl.app_key_change_request(id,actor,state,plan) VALUES (:id,:actor,'previewed',:plan)"),
                          {'id':operation,'actor':user.email,'plan':encoded(plan)})
         diffs = [{'path':f['path'],'repository':f['repository'], 'diff':''.join(difflib.unified_diff(
-            (f['before'] or '').splitlines(True), f['after'].splitlines(True), fromfile=f['path'],tofile=f['path']))} for f in plan['files']]
+            (f['before'] or '').splitlines(True), (f['after'] or '').splitlines(True), fromfile=f['path'],tofile=f['path']))} for f in plan['files']]
         return {'valid':True,'operation_id':operation,'checks':counts,'files':diffs,'old_keys':plan['old_keys'],'new_keys':keys}
 
     def status(self, user, operation):
@@ -247,7 +251,8 @@ def publish(repo, task, files, author):
         current=file_content(file_path=f['path'],ref=ref,**options)
         if current == f['after']:continue
         if current != f['before']:raise ValueError('Файл изменился после предпросмотра: '+f['path'])
-        action={'action':'update' if current is not None else 'create','file_path':f['path'],'content':f['after']}
+        action={'action':'delete' if f['after'] is None else 'update' if current is not None else 'create','file_path':f['path']}
+        if f['after'] is not None:action['content']=f['after']
         if current is not None:
             meta=_gitlab_json_request(path='repository/files/'+quote(f['path'],safe=''),query={'ref':ref},**options)
             if not meta.get('last_commit_id') or base64.b64decode(meta.get('content') or '').decode('utf-8') != current:

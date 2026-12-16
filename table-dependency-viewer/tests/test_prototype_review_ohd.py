@@ -232,7 +232,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
                       item_needs_attention=lambda _: (False, []), clean_table_name=lambda n: n)
         context = OhdReviewContext(settings={"project": "ohd/dbt", "token": "ohd-token", "dev_database_url": "ohd-dev",
                                             "api_url": "https://ohd.example/api/v4", "ssl_verify": True},
-                                  read_file=read, base_resolver=PrototypeReviewItemDependencies(**params))
+                                  read_file=read, base_resolver=PrototypeReviewItemDependencies(**params), request=lambda **_: [])
         return context, reads, checks
 
     def test_keys_entity_and_scd_come_only_from_ohd_registry_checks_use_ohd_dev(self):
@@ -370,7 +370,7 @@ class OhdPrototypeReviewTests(unittest.TestCase):
         self.assertTrue(all(r["api_url"] == "https://ohd.example/api/v4" for r in requests))
         self.assertTrue(all(c.kwargs["api_url"] == "https://ohd.example/api/v4" for c in branches.call_args_list + contents.call_args_list))
         actions = next(r["payload"]["actions"] for r in requests if r["path"] == "repository/commits")
-        self.assertTrue(any(a["file_path"].endswith("/ods/ods.ral_bse_clr.sql") for a in actions))
-        registry = next(a for a in actions if a["file_path"].endswith("/ods/ods.ral_bse_clr.yml"))
+        self.assertTrue(any(a["file_path"].endswith("/ods/TRANSPORTATION/ods.ral_bse_clr.sql") for a in actions))
+        registry = next(a for a in actions if a["file_path"].endswith("/ods/TRANSPORTATION/ods.ral_bse_clr.yml"))
         self.assertIn("table_name: ral_bse_clr", registry["content"])
         self.assertIn("    - TRANSPORTATION", registry["content"])

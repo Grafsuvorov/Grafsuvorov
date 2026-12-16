@@ -28,3 +28,5 @@ src/style/suggestion-input.css
 src/components/HolidayPreview.jsx
 src/components/PrototypeSqlVariantMapping.jsx
 src/components/TeamDispatchBoard.jsx
+api/services/prototype_review_delivery.py
+api/services/dbt_metadata_layout.py

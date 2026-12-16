@@ -19,7 +19,10 @@ from .prototype_review_dbt import (
     dbt_nulls_path,
     dbt_registry_path,
     update_duplicates_model,
+    sorted_entity_names,
 )
+
+from .dbt_metadata_layout import MetadataRepository, registry_layout
 
 
 def publish_dbt_registry(
@@ -48,6 +51,15 @@ def publish_dbt_registry(
     if not project_ref:
         raise ValueError("Не настроен DBT_GITLAB_PROJECT")
 
+    branch_name = f"feature/{task_id_norm}"
+    target_branch = "main" if mode == "ohd" else os.getenv("DBT_GITLAB_TARGET_BRANCH", "main").strip() or "main"
+    api_url = gitlab_api_url if mode == "ohd" else os.getenv("GITLAB_API_URL", "")
+    ssl_verify = gitlab_ssl_verify if mode == "ohd" else os.getenv("GITLAB_SSL_VERIFY", "true").strip().lower() not in {"0", "false", "no", "off"}
+    lookup_options = {"api_url": api_url, "ssl_verify": ssl_verify} if mode == "ohd" else {}
+    branch_exists = resource_exists(project=project_ref, token=token, path=f"repository/branches/{urlparse.quote(branch_name, safe='')}", **lookup_options)
+    content_ref = branch_name if branch_exists else target_branch
+    repository = MetadataRepository(project=project_ref,token=token,ref=content_ref,read_file=file_content,request=_gitlab_json_request,**lookup_options)
+    obsolete = {}
     dbt_files: dict[str, dict[str, Any]] = {}
     sql_review_targets = [
         {
@@ -70,65 +82,87 @@ def publish_dbt_registry(
     }
     sql_by_target.update({str(item.get("item_id") or item.get("target_fqn")).lower(): item["source_load_sql"]
                           for item in review_items if item.get("source_load_sql")})
-    # A physical table has one DQ registry; algorithms keep separate SQL files.
-    merged_entities = {}
     validate_common_variant_settings(review_items)
+    grouped = {}
     for item in review_items:
-        fqn = str(item.get("target_fqn") or "").lower()
-        if item.get("sql_variant_mode") != "separate":
+        if item.get("is_clickhouse_view") or str(item.get("object_type") or "TABLE").upper() not in {"TABLE","VIEW"}:
             continue
-        values = item.get("entity_names") or str(item.get("entity_name") or "").split(",")
-        merged_entities.setdefault(fqn, [])
-        for name in values:
-            name = str(name).strip()
-            if name and name not in merged_entities[fqn]:
-                merged_entities[fqn].append(name)
-    active_targets: set[str] = set()
-    for item in review_items:
-        object_type = str(item.get("object_type") or "TABLE").strip().upper()
-        if object_type not in {"TABLE", "VIEW"} or item.get("is_clickhouse_view"):
-            continue
-        target_fqn = str(item.get("target_fqn") or "").strip()
-        if "." not in target_fqn:
-            continue
-        schema_name, table_name = target_fqn.split(".", 1)
-        active_targets.add(target_fqn.lower())
-        model_sql_path = (dbt_variant_sql_path(schema_name, table_name, entity_names(item.get("entity_name"))[0])
-                          if item.get("sql_variant_mode") == "separate" else dbt_model_sql_path(schema_name, table_name))
-        model_sql = sql_by_target.get(str(item.get("item_id") or target_fqn).lower())
-        if object_type == "VIEW" and not model_sql:
-            raise ValueError(f"Не найден SQL представления `{target_fqn}` для публикации в dbt")
-        # JDBC STG loads are described by registry YAML, not a loader SQL model.
-        registry_only = schema_name.lower() in {"stg", "dict_stg"} and bool(item.get("source_load_sql"))
-        if model_sql and not registry_only:
-            dbt_files[model_sql_path] = {"target_fqn": target_fqn, "file_path": model_sql_path, "file_kind": "model_sql", "content": model_sql + "\n"}
-        if object_type == "VIEW":
-            continue
-        registry_path = dbt_registry_path(schema_name, table_name)
-        duplicates_path = dbt_duplicates_path(schema_name, table_name)
-        dbt_files[registry_path] = {"target_fqn": target_fqn, "file_path": registry_path, "file_kind": "registry", "content": build_registry_yaml({**item, "entity_names": merged_entities.get(target_fqn.lower()) or item.get("entity_names")}, source_target_fqn=_registry_target_spelling(target_fqn, model_sql or ""))}
-        dbt_files[duplicates_path] = {"target_fqn": target_fqn, "file_path": duplicates_path, "file_kind": "dq_model", "key_attributes": item.get("key_attributes") or []}
-        null_conditions = [str(value).strip() for value in (item.get("null_conditions") or []) if str(value).strip()]
-        nulls_path = dbt_nulls_path(schema_name, table_name)
-        dbt_files[nulls_path] = {"target_fqn": target_fqn, "file_path": nulls_path, "file_kind": "nulls_model", "null_conditions": null_conditions}
+        target = str(item.get("target_fqn") or "").strip()
+        if "." in target:grouped.setdefault(target.casefold(),[]).append(item)
+    active_targets=set(grouped)
+    for target_key, items in grouped.items():
+        item=items[0];target_fqn=item['target_fqn'];schema_name,table_name=target_fqn.split('.',1)
+        old_files=repository.object_files(schema_name,table_name)
+        names=sorted_entity_names([name for row in items for name in sorted_entity_names(row.get('entity_names') or row.get('entity_name'))])
+        object_type=str(item.get('object_type') or 'TABLE').upper()
+        registry_only=schema_name.lower() in {'stg','dict_stg'} and any(row.get('source_load_sql') for row in items)
+        previous_algorithms={content.strip() for path,content in old_files.items() if path.endswith('.sql')}
+        preserve_algorithms=not registry_only and not any(row.get('sql_variant_mode')=='shared' for row in items) and (len(previous_algorithms)>1 or any('/_variants/' in path for path in old_files))
+        separate=any(row.get('sql_variant_mode')=='separate' for row in items) or preserve_algorithms
+        if separate or not names:
+            for path in old_files:
+                if path.endswith(('.yml','.yaml')):
+                    previous=repository.resolve(path,schema_name,table_name)['registry']['relation'].get('entity') or []
+                    names=sorted_entity_names([*names,*sorted_entity_names(previous)])
+        if not names:raise ValueError('Для размещения dbt-файлов укажите сущность '+target_fqn)
+        sqls={}
+        for row in items:
+            sql=sql_by_target.get(str(row.get('item_id') or row['target_fqn']).lower())
+            if sql:sqls[(sorted_entity_names(row.get('entity_names') or row.get('entity_name')) or names)[0]]=sql+'\n'
+        primary=names[0]
+        legacy_sqls={path:content for path,content in old_files.items() if path.endswith('.sql')}
+        # Keep previously published algorithms which were not rerun in a selective review.
+        if separate:
+            for path,content in legacy_sqls.items():
+                parts=path.split('/')
+                owner=parts[-2] if parts[-2]!=schema_name else primary
+                sqls.setdefault(owner,content)
+            if primary not in sqls and sqls:
+                sqls[primary]=next(iter(sqls.values()))
+        elif not sqls and legacy_sqls and not registry_only:
+            contents=set(legacy_sqls.values())
+            if len(contents)>1:raise ValueError('Найдены разные SQL-алгоритмы '+target_fqn+'; сопоставьте их сущностям перед переносом')
+            sqls[primary]=next(iter(contents))
+        model_sql=next(iter(sqls.values()),'')
+        if object_type=='VIEW' and not model_sql:raise ValueError(f'Не найден SQL представления `{target_fqn}` для публикации в dbt')
+        spelling=_registry_target_spelling(target_fqn,model_sql)
+        if object_type=='VIEW':
+            physical_schema,physical_table=spelling.split('.',1)
+            content='relation:\n  schema_name: '+physical_schema+'\n  table_name: '+physical_table+'\n  entity:\n'+''.join('    - '+name+'\n' for name in names)
+        else:
+            content=build_registry_yaml({**item,'entity_names':names},source_target_fqn=spelling)
+        primary,registry_files=registry_layout(schema_name,table_name,names,content)
+        for path,content in registry_files.items():
+            if path in dbt_files and dbt_files[path]['target_fqn']!=target_fqn:raise ValueError('Коллизия путей разных объектов: '+path)
+            dbt_files[path]={'target_fqn':target_fqn,'file_path':path,'file_kind':'registry','content':content}
+        if not registry_only:
+            for owner,sql in sqls.items():
+                if owner!=primary and primary in sqls and sql.strip()==sqls[primary].strip():continue
+                if separate and owner!=primary:
+                    base=dbt_model_sql_path(schema_name,table_name,primary)
+                    directory,filename=base.rsplit('/',1)
+                    model_path=directory+'/_variants/'+sorted_entity_names([owner])[0]+'/'+filename
+                else:model_path=dbt_model_sql_path(schema_name,table_name,primary)
+                if model_path in dbt_files and dbt_files[model_path].get('content')!=sql:
+                    raise ValueError('Несколько разных SQL претендуют на один файл '+model_path)
+                dbt_files[model_path]={'target_fqn':target_fqn,'file_path':model_path,'file_kind':'model_sql','content':sql}
+        obsolete.update({path:(target_fqn,content) for path,content in old_files.items() if path not in dbt_files})
+        if object_type=='VIEW':continue
+        duplicates_path=dbt_duplicates_path(schema_name,table_name)
+        dbt_files[duplicates_path]={'target_fqn':target_fqn,'file_path':duplicates_path,'file_kind':'dq_model','key_attributes':item.get('key_attributes') or []}
+        nulls_path=dbt_nulls_path(schema_name,table_name)
+        dbt_files[nulls_path]={'target_fqn':target_fqn,'file_path':nulls_path,'file_kind':'nulls_model','null_conditions':[str(value).strip() for value in item.get('null_conditions') or [] if str(value).strip()]}
 
     deleted_targets = infer_removed_table_targets(files=changed_files or [], deleted_files=deleted_files or [], active_targets=active_targets)
     if not dbt_files and not deleted_targets:
         return {"status": "skipped", "reason": "В review нет SQL, registry или DQ для публикации", "files": []}
 
-    branch_name = f"feature/{task_id_norm}"
-    target_branch = "main" if mode == "ohd" else os.getenv("DBT_GITLAB_TARGET_BRANCH", "main").strip() or "main"
-    api_url = gitlab_api_url if mode == "ohd" else os.getenv("GITLAB_API_URL", "")
-    ssl_verify = gitlab_ssl_verify if mode == "ohd" else os.getenv("GITLAB_SSL_VERIFY", "true").strip().lower() not in {"0", "false", "no", "off"}
-    lookup_options = {"api_url": api_url, "ssl_verify": ssl_verify} if mode == "ohd" else {}
-    branch_exists = resource_exists(project=project_ref, token=token, path=f"repository/branches/{urlparse.quote(branch_name, safe='')}", **lookup_options)
-    content_ref = branch_name if branch_exists else target_branch
     actions: list[dict[str, Any]] = []
     result_files: list[dict[str, Any]] = []
 
     for file_data in dbt_files.values():
         file_path = file_data["file_path"]
-        existing_content = file_content(project=project_ref, token=token, file_path=file_path, ref=content_ref, **lookup_options)
+        existing_content = repository.read(file_path)
         if file_data["file_kind"] == "dq_model":
             content = update_duplicates_model(existing_content, file_data["key_attributes"]) if existing_content is not None else build_duplicates_model({"key_attributes": file_data["key_attributes"]})
         elif file_data["file_kind"] == "nulls_model":
@@ -149,21 +183,20 @@ def publish_dbt_registry(
         result_files.append({"target_fqn": file_data["target_fqn"], "file_path": file_path, "file_kind": file_data["file_kind"], "action": action})
 
     for target_fqn in sorted(deleted_targets):
-        schema_name, table_name = target_fqn.split(".", 1)
-        for file_kind, file_path in (
-            ("registry", dbt_registry_path(schema_name, table_name)),
-            ("model_sql", dbt_model_sql_path(schema_name, table_name)),
-            ("dq_model", dbt_duplicates_path(schema_name, table_name)),
-            ("nulls_model", dbt_nulls_path(schema_name, table_name)),
-        ):
-            if file_content(project=project_ref, token=token, file_path=file_path, ref=content_ref, **lookup_options) is None:
-                continue
-            actions.append({"action": "delete", "file_path": file_path})
-            result_files.append({"target_fqn": target_fqn, "file_path": file_path, "file_kind": file_kind, "action": "delete"})
+        schema_name,table_name=target_fqn.split('.',1)
+        obsolete.update({path:(target_fqn,content) for path,content in repository.object_files(schema_name,table_name).items()})
+        for path in (dbt_duplicates_path(schema_name,table_name),dbt_nulls_path(schema_name,table_name)):
+            content=repository.read(path)
+            if content is not None:obsolete[path]=(target_fqn,content)
+    for path,(target_fqn,content) in obsolete.items():
+        if path in dbt_files:continue
+        actions.append({'action':'delete','file_path':path})
+        result_files.append({'target_fqn':target_fqn,'file_path':path,'file_kind':'legacy_metadata','action':'delete'})
 
     if not actions:
         return {"status": "skipped", "reason": "SQL, registry и DQ-модели уже актуальны", "branch_name": branch_name, "target_branch": target_branch, "files": result_files}
 
+    repository.guard_actions(actions)
     commit_payload: dict[str, Any] = {"branch": branch_name, "commit_message": f"{task_id_norm}: sync dbt metadata, SQL and DQ", "actions": actions}
     if not branch_exists:
         commit_payload["start_branch"] = target_branch

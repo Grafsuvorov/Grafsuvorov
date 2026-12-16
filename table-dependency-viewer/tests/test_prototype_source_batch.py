@@ -210,7 +210,7 @@ class SourceBatchTests(unittest.TestCase):
              patch.object(delivery, "_gitlab_json_request", side_effect=git):
             publish_dbt_registry(task_id="DWH-19", author="eng", review_items=items, changed_files=files)
         actions = next(r["payload"]["actions"] for r in requests if r["path"] == "repository/commits")
-        for target in ("ods/ods.report", "stg/stg.first", "stg/stg.second"):
+        for target in ("ods/DAILY/ods.report", "stg/DAILY/stg.first", "stg/DAILY/stg.second"):
             self.assertEqual(any(a["file_path"].endswith(target + ".sql") for a in actions), target.startswith("ods/"), target)
             self.assertTrue(any(a["file_path"].endswith(target + ".yml") for a in actions), target)
         self.assertFalse(any("etl_source_to_greenplum_new" in a.get("content", "") for a in actions))

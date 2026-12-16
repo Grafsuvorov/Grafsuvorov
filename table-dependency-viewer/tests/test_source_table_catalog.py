@@ -71,7 +71,7 @@ class SourceTableDetailsTests(unittest.TestCase):
             yield dev
         namespace = {'__package__': 'api', 'Request': object,
             '_require_authenticated': lambda _: SimpleNamespace(email='user@example.com'),
-            '_prototype_source_engine': source_engine, 'engine': prod,
+            '_prototype_source_engine': source_engine, 'engine': prod, '_gitlab_json_request': Mock(return_value=[]),
             'list_target_tables': Mock(return_value=tables if tables is not None else [
                 {'table_name': 'Existing', 'fields': 'Id,/BIC/KEY,Value', 'primary_key': 'DEV_ONLY'}]),
             'DbtEntityLookup': Mock(return_value=lambda name: moved),
@@ -150,6 +150,19 @@ class SourceTableDetailsTests(unittest.TestCase):
         result = lookup('stg', 'existing', None)
         self.assertTrue(result['found'])
         self.assertEqual(result['entity_name'], 'DAILY')
+
+    def test_autofill_reads_entity_directory_and_reference_in_both_contours(self):
+        for mode in ('khd','ohd'):
+            ns,lookup,prod,_=self.fixture()
+            path='dbt_greenplum_elt/models_metadata/stg/DAILY/stg.existing.yml'
+            content=ns['_prototype_gitlab_file_content'].return_value
+            ns['_prototype_gitlab_file_content'].side_effect=lambda *,file_path,**kw: content if file_path==path else None
+            ns['_gitlab_json_request'].return_value=[{'type':'blob','path':path}]
+            result=lookup('stg','Existing',None,mode=mode)
+            self.assertEqual(result['entity_name'],'DAILY')
+            self.assertEqual(result['metadata_source'],'dbt')
+            self.assertEqual(result['fields'],'Id,/BIC/KEY,Value')
+            if mode=='ohd':prod.connect.assert_not_called()
         self.assertEqual(result['metadata_source'], 'dbt')
         ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
 

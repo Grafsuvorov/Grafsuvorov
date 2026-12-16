@@ -11,6 +11,7 @@ from .prototype_review_item import resolve_prototype_review_item
 from .prototype_review_youtrack_ohd import VERIFIED_PROJECT_ID
 from .prototype_source_batch import source_load_items, source_dbt_items
 from .stg_source_loader import source_load_entity_names
+from .dbt_metadata_layout import MetadataRepository
 
 
 def ohd_settings():
@@ -64,20 +65,21 @@ def load_ohd_bundle(*, loader, **kwargs):
 
 class OhdReviewContext:
     """Read authoritative registry from OHD main, never from KHD tables_meta."""
-    def __init__(self, *, settings, read_file, base_resolver):
+    def __init__(self, *, settings, read_file, base_resolver, request=None):
         self.settings = settings
         self.read_file = read_file
         self.base_resolver = base_resolver
         self.registries = {}
+        self.metadata = MetadataRepository(project=settings['project'],token=settings['token'],ref='main',
+            api_url=settings['api_url'],ssl_verify=settings['ssl_verify'],read_file=read_file,request=request)
 
     def registry(self, target_fqn):
         key = target_fqn.lower()
         if key not in self.registries:
             schema, table = key.split(".", 1)
-            content = self.read_file(project=self.settings["project"], token=self.settings["token"],
-                                     file_path=dbt_registry_path(schema, table), ref="main",
-                                     api_url=self.settings["api_url"], ssl_verify=self.settings["ssl_verify"])
-            value = yaml.safe_load(content) if content else {}
+            found = self.metadata.find(schema,table)
+            content = found['content'] if found else None
+            value = found['registry'] if found else {}
             if not isinstance(value, dict) or not isinstance(value.get("relation", {}), dict):
                 raise ValueError(f"Некорректный dbt registry ОХД для {target_fqn}")
             relation = value.get("relation") or {}

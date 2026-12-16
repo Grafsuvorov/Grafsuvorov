@@ -1449,18 +1449,20 @@ def _prototype_review_existing_null_conditions(schema_name: str, table_name: str
 
 
 def _prototype_review_existing_duplicate_filter(schema_name: str, table_name: str) -> str:
+    from .services.dbt_metadata_layout import MetadataRepository
     if not DBT_GITLAB_TOKEN:
         return ""
     project_ref = _parse_gitlab_project(DBT_GITLAB_PROJECT)
     if not project_ref:
         return ""
-    content = _prototype_gitlab_file_content(
+    repository = MetadataRepository(
         project=project_ref,
         token=DBT_GITLAB_TOKEN,
-        file_path=_prototype_review_dbt_registry_path(schema_name, table_name),
         ref=str(DBT_GITLAB_TARGET_BRANCH or "main").strip() or "main",
+        read_file=_prototype_gitlab_file_content,
     )
-    return _prototype_review_parse_duplicates_filter(content)
+    found=repository.find(schema_name,table_name)
+    return _prototype_review_parse_duplicates_filter(found['content'] if found else None)
 
 
 def _load_business_dq_checks(mr_input: str, business_area_code: Optional[str] = None):
@@ -1918,6 +1920,7 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
     """Restore source settings from the owning framework, fields from DEV."""
     from .services.stg_source_loader import source_loader_metadata, restore_source_server_id
     from .services.prototype_review_dbt import dbt_registry_path
+    from .services.dbt_metadata_layout import MetadataRepository
     user = _require_authenticated(request)
     try:
         with _prototype_source_engine(mode) as source_engine:
@@ -1963,9 +1966,9 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                         raise ValueError("Сущность переведена на dbt: настройте DBT_GITLAB_PROJECT и DBT_GITLAB_TOKEN")
                     options = dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT), token=DBT_GITLAB_TOKEN,
                                    ref=str(DBT_GITLAB_TARGET_BRANCH or "main").strip() or "main")
-                content = _prototype_gitlab_file_content(
-                    file_path=dbt_registry_path(target_schema, table_name), **options)
-                registry = yaml.safe_load(content or "") or {}
+                repository = MetadataRepository(read_file=_prototype_gitlab_file_content,request=globals().get('_gitlab_json_request'),parse_yaml=yaml.safe_load,**options)
+                found = repository.find(target_schema,table_name)
+                registry = found['registry'] if found else {}
                 if not isinstance(registry, dict) or not isinstance(registry.get("relation", {}), dict):
                     raise ValueError(f"Некорректный dbt YAML для {target_schema}.{table_name}")
                 relation = registry.get("relation") or {}
@@ -15130,6 +15133,7 @@ from .services.key_changes import KeyChanges
 
 def _key_change_context(mode, schema, table):
     from .services.prototype_review_dbt import dbt_registry_path, dbt_duplicates_path
+    from .services.dbt_metadata_layout import MetadataRepository, key_migration_files
     from .services.prototype_review import _normalize_bool
     repositories, files, old_keys = {}, [], {}
     metas = []
@@ -15153,10 +15157,12 @@ def _key_change_context(mode, schema, table):
         raise ValueError('Не настроен GitLab dbt выбранного контура')
     if dbt['token'] and dbt['project']:
         options={k:dbt[k] for k in ('project','token','api_url','ssl_verify')}
-        path=dbt_registry_path(schema,table)
-        content=_prototype_gitlab_file_content(file_path=path,ref=dbt['target_branch'],**options)
+        repository=MetadataRepository(ref=dbt['target_branch'],read_file=_prototype_gitlab_file_content,request=globals().get('_gitlab_json_request'),parse_yaml=yaml.safe_load,**options)
+        found=repository.find(schema,table)
+        path=found['path'] if found else dbt_registry_path(schema,table)
+        content=found['content'] if found else None
         if content is not None:
-            registry=yaml.safe_load(content) or {}
+            registry=found['registry']
             relation=registry.get('relation') or {}
             if str(relation.get('schema_name') or '').casefold()!=schema.casefold() or str(relation.get('table_name') or '').casefold()!=table.casefold():
                 raise ValueError('Имя объекта в dbt registry не совпадает с выбранной таблицей')
@@ -15167,7 +15173,7 @@ def _key_change_context(mode, schema, table):
                 moved=moved or any(lookup(name) for name in names)
             repositories['dbt']=dbt
             old_keys['dbt']=relation.get('unique_key') or []
-            files.append(dict(repository='dbt',path=path,before=content,kind='dbt'))
+            files.extend(key_migration_files(repository,schema,table,found))
             dq_path=dbt_duplicates_path(schema,table)
             files.append(dict(repository='dbt',path=dq_path,kind='dq',before=_prototype_gitlab_file_content(file_path=dq_path,ref=dbt['target_branch'],**options)))
         elif moved:

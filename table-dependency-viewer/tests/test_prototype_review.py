@@ -1651,13 +1651,13 @@ class PrototypeSqlAlgorithmTests(unittest.TestCase):
         items = [{**t, "entity_name": t["mapped_entity_name"], "key_attributes": ["id"], "scd_type": "scd1"} for t in self.targets()]
         result, commits = PrototypeViewDbtDeliveryTests.publish(items, self.files())
         actions = commits[0]["actions"]
-        models = [a for a in actions if "/_variants/" in a["file_path"]]
+        models = [a for a in actions if "/models_metadata/" in a["file_path"] and a["file_path"].endswith(".sql")]
         self.assertEqual(len(models), 2)
         night = next(m for m in models if "/SB_WUC/" in m["file_path"])
-        day = next(m for m in models if "/2HOURS/" in m["file_path"])
+        day = next(m for m in models if "/2HOURS/" in m["file_path"] and "/_variants/" not in m["file_path"])
         self.assertIn("select 1", night["content"]); self.assertNotIn("select 2", night["content"])
         self.assertIn("select 2", day["content"]); self.assertNotIn("select 1", day["content"])
-        registry = [a for a in actions if a["file_path"].endswith(".yml")]
+        registry = [a for a in actions if a["file_path"].endswith(".yml") and "schema_name:" in a.get("content", "")]
         self.assertEqual(len(registry), 1)
         self.assertIn("    - SB_WUC", registry[0]["content"])
         self.assertIn("    - 2HOURS", registry[0]["content"])
@@ -2184,28 +2184,19 @@ class SourceLoadWithoutYamlTests(unittest.TestCase):
 class PrototypeViewDbtDeliveryTests(unittest.TestCase):
     @staticmethod
     def publish(items, files, existing=None, *, mode="khd"):
-        requests = []
-        def request(**kwargs):
-            requests.append(kwargs)
-            if kwargs["path"] == "repository/commits":
-                return {"id": "commit-123"}
-            if kwargs["method"] == "GET":
-                return []
-            return {"iid": 12, "web_url": "https://git.example/dbt/merge_requests/12"}
+        from test_dbt_metadata_layout import Git
+        git = Git(existing or {})
+        items=[{**item, 'entity_name':item.get('entity_name') or 'DAILY'} for item in items]
         with (
-            patch.dict("os.environ", {"DBT_GITLAB_TOKEN": "test-token", "DBT_GITLAB_PROJECT": "dwh/dbt"}),
-            patch.object(prototype_review_delivery, "resource_exists", return_value=False),
-            patch.object(prototype_review_delivery, "file_content", side_effect=lambda **kwargs: (existing or {}).get(kwargs["file_path"])),
-            patch.object(prototype_review_delivery, "_gitlab_json_request", side_effect=request),
+            patch.dict('os.environ', {'DBT_GITLAB_TOKEN':'test-token','DBT_GITLAB_PROJECT':'dwh/dbt'}),
+            patch.object(prototype_review_delivery,'resource_exists',git.exists),
+            patch.object(prototype_review_delivery,'file_content',git.content),
+            patch.object(prototype_review_delivery,'_gitlab_json_request',git.request),
         ):
-            result = prototype_review_delivery.publish_dbt_registry(
-                task_id="SDS-12345" if mode == "ohd" else "DWH-12345",
-                author="engineer@example.com", review_items=items, changed_files=files, mode=mode,
-                **({"gitlab_project": "ohd/dbt", "gitlab_token": "ohd-test-token",
-                    "gitlab_api_url": "https://ohd.example/api/v4"} if mode == "ohd" else {}),
-            )
-        commits = [r["payload"] for r in requests if r["path"] == "repository/commits"]
-        return result, commits
+            result=prototype_review_delivery.publish_dbt_registry(task_id='SDS-12345' if mode=='ohd' else 'DWH-12345',
+                author='engineer@example.com',review_items=items,changed_files=files,mode=mode,
+                **({'gitlab_project':'ohd/dbt','gitlab_token':'ohd-test-token','gitlab_api_url':'https://ohd.example/api/v4'} if mode=='ohd' else {}))
+        return result,git.commits
 
     @staticmethod
     def view(name="dm_view.sales", **extra):
@@ -2218,23 +2209,24 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["mr_url"])
         actions = commits[0]["actions"]
-        self.assertEqual(len(actions), 1)
-        self.assertEqual(actions[0]["file_path"], "dbt_greenplum_elt/models_metadata/dm_view/dm_view.sales.sql")
-        self.assertIn("create or replace view dm_view.sales", actions[0]["content"])
-        self.assertEqual(result["files"][0]["file_kind"], "model_sql")
+        self.assertEqual(len(actions), 2)
+        model = next(a for a in actions if a["file_path"].endswith(".sql"))
+        self.assertEqual(model["file_path"], "dbt_greenplum_elt/models_metadata/dm_view/DAILY/dm_view.sales.sql")
+        self.assertIn("create or replace view dm_view.sales", model["content"])
+        self.assertFalse(any(f["file_kind"] == "dq_model" for f in result["files"]))
 
     def test_existing_view_sql_is_updated(self):
-        path = "dbt_greenplum_elt/models_metadata/dm_view/dm_view.sales.sql"
+        path = "dbt_greenplum_elt/models_metadata/dm_view/DAILY/dm_view.sales.sql"
         _, commits = self.publish([self.view()], [dict(path="views.sql", statements=[
             "create view dm_view.sales as select 2;",
         ])], existing={path: "create view dm_view.sales as select 1;\n"})
-        self.assertEqual(commits[0]["actions"][0]["action"], "update")
+        self.assertEqual(next(a for a in commits[0]["actions"] if a["file_path"].endswith(".sql"))["action"], "update")
 
     def test_unchanged_view_sql_does_not_create_an_empty_commit(self):
         files = [dict(path="views.sql", statements=["create view dm_view.sales as select 1;"])]
         _, commits = self.publish([self.view()], files)
-        action = commits[0]["actions"][0]
-        result, commits = self.publish([self.view()], files, existing={action["file_path"]: action["content"]})
+        existing = {action["file_path"]:action["content"] for action in commits[0]["actions"]}
+        result, commits = self.publish([self.view()], files, existing=existing)
         self.assertEqual(result["status"], "skipped")
         self.assertEqual(result["files"][0]["action"], "unchanged")
         self.assertEqual(commits, [])
@@ -2243,8 +2235,8 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
         _, commits = self.publish([self.view("dm_view.first"), self.view("dm_view.second")], [
             dict(path="views.sql", statements=["create view dm_view.first as select 1;", "create view dm_view.second as select 2;"]),
         ])
-        self.assertEqual(len(commits[0]["actions"]), 2)
-        first = commits[0]["actions"][0]["content"]
+        self.assertEqual(len(commits[0]["actions"]), 4)
+        first = next(a["content"] for a in commits[0]["actions"] if a["file_path"].endswith("first.sql"))
         self.assertIn("create view dm_view.first", first)
         self.assertNotIn("create view dm_view.second", first)
 
@@ -2253,7 +2245,7 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
             dict(path="views.sql", statements=["create view dm_view.sales as select 1;"]),
         ])
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(len(commits[0]["actions"]), 1)
+        self.assertEqual(len(commits[0]["actions"]), 2)
 
     def test_clickhouse_views_stay_out_of_greenplum_dbt(self):
         result, commits = self.publish([self.view(is_clickhouse_view=True, skip_dev_execution=True)], [
@@ -2274,9 +2266,9 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
         ])
         kinds = [f["file_kind"] for f in result["files"]]
         self.assertEqual(kinds.count("model_sql"), 2)
-        self.assertEqual(kinds.count("registry"), 1)
+        self.assertEqual(kinds.count("registry"), 2)
         self.assertEqual(kinds.count("dq_model"), 1)
-        self.assertEqual(len(commits[0]["actions"]), 4)
+        self.assertEqual(len(commits[0]["actions"]), 5)
 
     def test_khd_and_ohd_registry_publish_source_name_with_original_case(self):
         for mode in ("khd", "ohd"):
@@ -2289,7 +2281,7 @@ class PrototypeViewDbtDeliveryTests(unittest.TestCase):
                     ])], mode=mode)
                     registry = next(a for a in commits[0]["actions"] if a["file_path"].endswith(".yml"))
                     self.assertIn(f"  table_name: {name}\n", registry["content"])
-                    self.assertTrue(registry["file_path"].endswith("dm/dm.sales_plan.yml"))
+                    self.assertTrue(registry["file_path"].endswith("dm/DAILY/dm.sales_plan.yml"))
 
 
 class PrototypeYamlFlagTests(unittest.TestCase):

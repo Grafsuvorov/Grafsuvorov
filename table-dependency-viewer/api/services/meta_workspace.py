@@ -2019,10 +2019,10 @@ def publish_dev_click_meta_to_branch(
                 "target_branch": target_branch_norm,
                 "title": f"DEV Meta: {schema_norm}/{file_name_norm}",
                 "description": f"Автоматическая синхронизация DEV Meta после запуска DEV DAG.\\nАвтор: {author}",
-                "remove_source_branch": False,
+                "remove_source_branch": True,
             },
         )
-        merge_payload = {"should_remove_source_branch": False, "merge_when_pipeline_succeeds": False}
+        merge_payload = {"should_remove_source_branch": True, "merge_when_pipeline_succeeds": False}
         merge_method = "PUT"
         try:
             # This is GitLab's documented API method for accepting an MR.
@@ -2062,7 +2062,7 @@ def publish_dev_click_meta_to_branch(
                             "projectPath": project_ref,
                             "iid": str(mr_data.get("iid")),
                             "sha": mr_sha,
-                            "shouldRemoveSourceBranch": False,
+                            "shouldRemoveSourceBranch": True,
                         }
                     },
                 )

@@ -1523,6 +1523,7 @@ def create_ytrack_issue(
     required_custom_fields: tuple[str, ...] = (),
     custom_fields_override: Optional[list[dict[str, Any]]] = None,
     custom_fields_project_id: str = "",
+    watcher_email: str = "",
 ) -> dict[str, Any]:
     if not token or not queue:
         return {"status": "not_configured", "issue_id": None, "url": None}
@@ -1724,12 +1725,59 @@ def create_ytrack_issue(
     except Exception as exc:
         raise ValueError(f"Не удалось создать задачу в YTrack: {exc}") from exc
     issue_id = data.get("idReadable") or data.get("key") or data.get("id")
+    if watcher_email and issue_id:
+        _add_ytrack_watcher_by_email(
+            base_url=base_url, token=token, ssl_verify=ssl_verify,
+            issue_id=str(data.get("id") or issue_id), email=watcher_email,
+        )
     return {
         "status": "created",
         "issue_id": issue_id,
         "url": data.get("self"),
         "raw": data,
     }
+
+
+def _add_ytrack_watcher_by_email(*, base_url: str, token: str, ssl_verify: str,
+                                issue_id: str, email: str) -> None:
+    """Best effort subscription; never use approximate user matches or replace watchers."""
+    email = str(email or "").strip()
+    if not email:
+        return
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json",
+               "Content-Type": "application/json"}
+    try:
+        user_ids: set[str] = set()
+        skip = 0
+        # Bound lookup time/work even if the server ignores pagination.
+        for _ in range(5):
+            query = urlparse.urlencode({"fields": "id,email", "query": email,
+                                       "$top": 100, "$skip": skip})
+            req = urlrequest.Request(f"{base_url.rstrip('/')}/api/users?{query}", headers=headers)
+            with _urlopen_without_proxy(req, timeout=5, ssl_verify=_normalize_bool(ssl_verify)) as resp:
+                users = json.loads(resp.read().decode("utf-8"))
+            if not isinstance(users, list):
+                return
+            for user in users:
+                if str(user.get("email") or "").strip().casefold() == email.casefold() and user.get("id"):
+                    user_ids.add(str(user["id"]))
+            if len(users) < 100:
+                break
+            skip += len(users)
+        else:
+            return
+        if len(user_ids) != 1:
+            return
+        req = urlrequest.Request(
+            f"{base_url.rstrip('/')}/api/issues/{urlparse.quote(issue_id, safe='')}/watchers/issueWatchers",
+            data=json.dumps({"user": {"id": next(iter(user_ids))}, "isStarred": True}).encode("utf-8"),
+            headers=headers, method="POST",
+        )
+        with _urlopen_without_proxy(req, timeout=5, ssl_verify=_normalize_bool(ssl_verify)):
+            pass
+    except Exception:
+        # Creation has already succeeded; optional subscription must not make it fail.
+        logging.getLogger("uvicorn.error").info("[YTRACK WATCHER] subscription skipped issue=%s", issue_id)
 
 
 def link_ytrack_issues(

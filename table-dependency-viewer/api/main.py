@@ -1570,7 +1570,7 @@ def create_business_dq(payload: BusinessDqCreatePayload, request: Request):
                 for item in checks
             ],
         ])
-        issue = create_ytrack_issue(base_url=YOUTRACK_URL, project_id=YOUTRACK_PROJECT_ID, project=YOUTRACK_PROJECT, token=YOUTRACK_TOKEN, queue=YOUTRACK_QUEUE, issue_type=YOUTRACK_ISSUE_TYPE, ssl_verify=YOUTRACK_SSL_VERIFY, summary=summary, description=description, default_estimate_minutes=YOUTRACK_DEFAULT_ESTIMATE_MINUTES, estimate_field_name=YOUTRACK_ESTIMATE_FIELD_NAME, card_type_field_name=YOUTRACK_CARD_TYPE_FIELD_NAME, card_type_value=YOUTRACK_CARD_TYPE_VALUE, assignee_field_name=YOUTRACK_ASSIGNEE_FIELD_NAME, assignee_query=getattr(user, "email", None) or YOUTRACK_ASSIGNEE_QUERY, assignee_fallback_query=YOUTRACK_ASSIGNEE_QUERY, direction=direction, direction_field_name=YOUTRACK_DASHBOARD_DIRECTION_FIELD_NAME, release_date=str(payload.release_date or "").strip() or None, release_date_field_name=YOUTRACK_RELEASE_DATE_FIELD_NAME)
+        issue = create_ytrack_issue(base_url=YOUTRACK_URL, project_id=YOUTRACK_PROJECT_ID, project=YOUTRACK_PROJECT, token=YOUTRACK_TOKEN, queue=YOUTRACK_QUEUE, issue_type=YOUTRACK_ISSUE_TYPE, ssl_verify=YOUTRACK_SSL_VERIFY, summary=summary, description=description, default_estimate_minutes=YOUTRACK_DEFAULT_ESTIMATE_MINUTES, estimate_field_name=YOUTRACK_ESTIMATE_FIELD_NAME, card_type_field_name=YOUTRACK_CARD_TYPE_FIELD_NAME, card_type_value=YOUTRACK_CARD_TYPE_VALUE, assignee_field_name=YOUTRACK_ASSIGNEE_FIELD_NAME, assignee_query=getattr(user, "email", None) or YOUTRACK_ASSIGNEE_QUERY, assignee_fallback_query=YOUTRACK_ASSIGNEE_QUERY, watcher_email=getattr(user, "email", None) or "", direction=direction, direction_field_name=YOUTRACK_DASHBOARD_DIRECTION_FIELD_NAME, release_date=str(payload.release_date or "").strip() or None, release_date_field_name=YOUTRACK_RELEASE_DATE_FIELD_NAME)
         task_id = str(issue.get("issue_id") or "").upper()
         if not re.fullmatch(r"DWH-\d+", task_id): raise ValueError("YouTrack вернул некорректный номер задачи")
         parent_link = link_ytrack_parent_issue(base_url=YOUTRACK_URL, token=YOUTRACK_TOKEN, issue_id=task_id, parent_issue_id=str(payload.parent_issue or "").strip().upper(), ssl_verify=YOUTRACK_SSL_VERIFY)
@@ -15211,7 +15211,7 @@ def _key_change_issue(user, plan):
         business_key_changed=True,business_key_changed_field_name=deps.business_key_changed_field_name,
         default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
         card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
-        assignee_query=user.email,assignee_fallback_query=deps.assignee_query)
+        assignee_query=user.email,assignee_fallback_query=deps.assignee_query,watcher_email=user.email)
     if plan['mode']=='ohd':
         settings=ohd_settings()
         options.update(project_id=settings['youtrack_project_id'],project=settings['youtrack_project'],

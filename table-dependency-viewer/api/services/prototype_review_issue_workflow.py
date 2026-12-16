@@ -287,6 +287,7 @@ def create_prototype_review_issue(
         assignee_field_name=dependencies.assignee_field_name,
         assignee_query=getattr(user, "email", None) or dependencies.assignee_query,
         assignee_fallback_query=dependencies.assignee_query,
+        watcher_email=getattr(user, "email", None) or "",
         release_date=task_context.get("release_date"),
         release_date_field_name=dependencies.release_date_field_name,
         direction=task_context.get("direction"),

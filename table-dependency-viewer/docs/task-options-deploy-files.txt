@@ -1,0 +1,17 @@
+Файлы для обновления (от корня проекта):
+api/main.py
+api/services/key_changes.py
+api/services/meta_workspace.py
+api/services/prototype_review.py
+api/services/prototype_review_issue_workflow.py
+src/utils/prototypeReviewRetry.js
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Проверки: дубли не запрещают создание задачи/повторное ревью;
+NULL в новом ключе по-прежнему блокирует смену ключа.
+Новые auto/dev-meta/* удаляются GitLab после успешного merge в develop.
+Старые ветки не затрагиваются.
+Автор задачи добавляется в наблюдатели по точному совпадению email;
+отсутствие совпадения, неоднозначность и ошибки подписки не прерывают создание.

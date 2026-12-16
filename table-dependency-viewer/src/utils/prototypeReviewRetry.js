@@ -3,7 +3,6 @@ export function reviewItemNeedsRetry(item) {
     || item.validation_errors?.length
     || item.execution?.status === "error" || item.preparation?.status === "error"
     || (!item.is_clickhouse_view && item.execution?.status === "skipped")
-    || Number(item.checks?.duplicate_groups || 0) > 0
     || (item.warnings || []).some((w) => String(w).startsWith("Не удалось посчитать строки/дубли в DEV:")));
 }
 

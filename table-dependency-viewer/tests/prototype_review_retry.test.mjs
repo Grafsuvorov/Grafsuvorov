@@ -76,9 +76,16 @@ test("corrected object ID and name replace the old result without losing form ed
   assert.deepEqual(result.execution.map((i) => i.item_id), ["good", "corrected"]);
 });
 
-test("failed preparation, duplicate checks and validation errors are retryable", () => {
+test("failed preparation and validation errors are retryable, duplicates alone are not", () => {
   assert.equal(reviewItemNeedsRetry({ preparation: { status: "error" } }), true);
-  assert.equal(reviewItemNeedsRetry({ checks: { duplicate_groups: 2 } }), true);
+  assert.equal(reviewItemNeedsRetry({ checks: { duplicate_groups: 2 } }), false);
   assert.equal(reviewItemNeedsRetry({ validation_errors: ["invalid SQL"] }), true);
   assert.equal(reviewItemNeedsRetry(previous[0]), false);
+});
+
+test("duplicate counts do not turn a completed retry into an error", () => {
+  const item = { item_id: "table", checks: { duplicate_groups: 3 }, warnings: ["Обнаружены дубли по ключу: 3"] };
+  const result = reviewResultWithItems({}, { status: "warning", source_manifest: [{ item_id: "table" }] }, [item], ["table"]);
+  assert.equal(result.status, "warning");
+  assert.equal(reviewItemNeedsRetry(item), false);
 });

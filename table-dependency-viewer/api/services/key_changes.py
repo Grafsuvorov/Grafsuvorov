@@ -152,8 +152,8 @@ class KeyChanges:
     def preview(self, user, mode, schema, table, keys, reason, direction):
         with self.source_engine(mode) as engine:
             counts = check_keys(engine, schema, table, keys)
-        if counts['duplicate_groups'] or counts['null_rows']:
-            return {'valid':False,'checks':counts,'message':'Новый ключ содержит дубли или NULL; задача не создаётся'}
+        if counts['null_rows']:
+            return {'valid':False,'checks':counts,'message':'Новый ключ содержит NULL; задача не создаётся'}
         context = self.context(mode, counts['schema'], counts['table'])
         plan = make_plan(context, mode, counts['schema'], counts['table'], keys, reason, direction)
         plan['checks'] = {key: counts[key] for key in ('row_count', 'duplicate_groups', 'null_rows')}
@@ -208,8 +208,8 @@ class KeyChanges:
                         raise ValueError('Metadata изменились после предпросмотра; выполните проверку заново')
                 with self.source_engine(plan['mode']) as engine:
                     counts=check_keys(engine,plan['schema'],plan['table'],plan['keys'])
-                if counts['duplicate_groups'] or counts['null_rows']:
-                    raise ValueError('Данные изменились: новый ключ содержит дубли или NULL')
+                if counts['null_rows']:
+                    raise ValueError('Данные изменились: новый ключ содержит NULL')
                 plan['checks'] = {key: counts[key] for key in ('row_count', 'duplicate_groups', 'null_rows')}
         except Exception:
             self._save(operation,'issue_created' if issue else 'invalid', issue=issue)

@@ -307,19 +307,29 @@ class KeyTests(unittest.TestCase):
         result=self.service.inspect('khd','"dm"','"orders"')
         self.assertEqual((result['schema'],result['table']),('dm','orders'))
 
-    def test_duplicates_allowed_but_nulls_bad_columns_and_noop_blocked(self):
+    def test_duplicates_and_nulls_allowed_but_bad_columns_and_noop_blocked(self):
         with self.db.begin() as conn:conn.execute("UPDATE dm.orders SET NEW_KEY='A'")
         preview = self.preview()
         self.assertTrue(preview['valid'])
         self.assertEqual(preview['checks']['duplicate_groups'], 1)
         with self.db.begin() as conn:conn.execute('UPDATE dm.orders SET NEW_KEY=NULL WHERE ID=2')
-        self.assertFalse(self.preview()['valid'])
+        preview=self.preview()
+        self.assertTrue(preview['valid'])
+        self.assertEqual(preview['checks']['null_rows'], 1)
         with self.assertRaises(ValueError):
             self.service.preview(self.actor,'khd','dm','orders',['NOT_A_COLUMN'],'request','Finance')
         with self.assertRaises(ValueError):keys.make_plan(self.context.return_value,'khd','dm','orders',['ID'],'reason','Finance')
         self.issue.assert_not_called()
     def test_existing_duplicates_do_not_prevent_task_creation(self):
         with self.db.begin() as conn:conn.execute("UPDATE dm.orders SET NEW_KEY='A'")
+        operation=self.preview()['operation_id']
+        with patch.object(keys, 'publish', return_value={'mr_url':'https://git/mr/1'}):
+            result=self.service.apply(self.actor, operation)
+        self.assertEqual(result['issue']['issue_id'], 'DWH-123')
+        self.issue.assert_called_once()
+
+    def test_existing_nulls_do_not_prevent_task_creation(self):
+        with self.db.begin() as conn:conn.execute('UPDATE dm.orders SET NEW_KEY=NULL WHERE ID=2')
         operation=self.preview()['operation_id']
         with patch.object(keys, 'publish', return_value={'mr_url':'https://git/mr/1'}):
             result=self.service.apply(self.actor, operation)
@@ -355,11 +365,14 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(result['issue']['issue_id'], 'DWH-123')
         self.issue.assert_called_once()
 
-    def test_nulls_are_checked_again_before_youtrack(self):
+    def test_nulls_after_preview_do_not_prevent_creation(self):
         operation=self.preview()['operation_id']
         with self.db.begin() as conn:conn.execute('UPDATE dm.orders SET NEW_KEY=NULL WHERE ID=2')
-        with self.assertRaisesRegex(ValueError,'NULL'):self.service.apply(self.actor,operation)
-        self.issue.assert_not_called()
+        with patch.object(keys, 'publish', return_value={'mr_url':'https://git/mr/1'}):
+            result=self.service.apply(self.actor, operation)
+        self.assertEqual(result['issue']['issue_id'], 'DWH-123')
+        self.issue.assert_called_once()
+        self.assertEqual(self.issue.call_args.args[1]['checks']['null_rows'], 1)
     def test_gitlab_uses_revision_and_rejects_races(self):
         f={'path':'registry.yml','before':'old','after':'new'}
         calls=[]

@@ -50,12 +50,15 @@ class SourceLoaderOutputTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def execute(self, *args):
-                return SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: {'server_id': 1}))
+                return SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: {'server_id': 1},
+                    all=lambda: [{'table_name':'RAL_ZAL_RESIDUES','column_name':'MANDT','ordinal_position':1},
+                                 {'table_name':'RAL_ZAL_RESIDUES','column_name':'OLD_FIELD','ordinal_position':2}]))
             def raw_connection(self): return raw
         result = loader.run_source_loader(Engine(), dict(source_schema='SAPSR3', source_table='ZAL_RESIDUES',
             target_schema='stg', target_table='RAL_ZAL_RESIDUES', primary_key='MANDT', server_id=1, fields='ALL'))
         self.assertEqual(result['recreate_sql'], call('ZAL_RESIDUES'))
         self.assertEqual(result['notices'], emitted)
+        self.assertEqual(result['change_snapshot'], {'existed':True,'fields':['MANDT','OLD_FIELD']})
 
     def test_clean_yaml_removes_only_form_fields_and_keeps_etl_identity_and_links(self):
         base = 'table_id: 501\nentity_id: 34\nentity_name: DAILY\ntable_name: RAL_ZAL_RESIDUES\nsource_id: 1\nsource_type: ORACLE\nsql_query_recreate_init: meta/DAILY/stg/ral_zal_residues/recreate.sql\n'

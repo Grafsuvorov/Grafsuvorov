@@ -118,9 +118,16 @@ class PrototypeReviewSourceLoadPayload(PrototypeReviewModePayload):
     distribution_field: str = "RN"
     primary_key: str
     entity_name: str = ""
+    change_comment: str = ""
+
+
+class PrototypeSourceChangeSnapshot(BaseModel):
+    existed: bool
+    fields: List[str]
 
 
 class PrototypeReviewSourceLoadIssuePayload(PrototypeReviewSourceLoadPayload):
+    change_snapshot: Optional[PrototypeSourceChangeSnapshot] = None
     yaml_content: str = ""
     yaml_contents: Optional[Dict[str, str]] = None
     recreate_sql: str = ""

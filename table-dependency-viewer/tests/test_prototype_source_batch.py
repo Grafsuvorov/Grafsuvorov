@@ -11,6 +11,17 @@ from api.services.prototype_review_ohd import deliver_ohd_issue
 from api.services.prototype_review_delivery import publish_dbt_registry
 
 
+def description(**kwargs):
+    import ast
+    from pathlib import Path
+    from typing import Any, Optional
+    node = next(n for n in ast.parse(Path('api/main.py').read_text()).body
+                if isinstance(n, ast.FunctionDef) and n.name == '_prototype_multi_issue_description')
+    namespace = {'__package__':'api','Any':Any,'Optional':Optional,'_prototype_item_needs_attention':lambda _: (False,[])}
+    exec(compile(ast.Module(body=[node],type_ignores=[]),'api/main.py','exec'),namespace)
+    return namespace[node.name](**kwargs)
+
+
 def load(table="First", mode="khd"):
     return dict(_source_server={"server_name": "oracle_test"}, mode=mode, target_schema="stg", target_table=table, source_schema="SRC", source_table=table,
                 primary_key='"ID", "/BIC/KEY"', entity_name="DAILY",
@@ -28,7 +39,7 @@ class SourceBatchTests(unittest.TestCase):
                 review_items=[], issue_summary="Two STG tables", linked_issues=[], release_date="", business_key_changed=False)
             deps = fixtures.PrototypeIssueWorkflowTests.dependencies(
                 load_bundle=lambda **kw: self.fail("No MR lookup for STG-only task"), parse_task=lambda _: {},
-                build_description=lambda **kw: "Description", item_needs_attention=lambda _: (False, []),
+                build_description=description, item_needs_attention=lambda _: (False, []),
                 create_issue=lambda **kw: created.append(kw) or {"issue_id": "SDS-548" if mode == "ohd" else "DWH-19"},
                 link_issues=lambda **kw: [], deliver_issue=lambda **kw: delivered.append(kw) or {},
                 build_issue_link=lambda issue_id: f"/issue/{issue_id}")
@@ -166,7 +177,7 @@ class SourceBatchTests(unittest.TestCase):
             review_items=[SimpleNamespace(model_dump=lambda: dict(item))], issue_summary="Combined", linked_issues=[], release_date="", business_key_changed=False)
         deps = fixtures.PrototypeIssueWorkflowTests.dependencies(
             load_bundle=lambda **kw: {"mr": {"iid": 78}, "files": [{"path": "ods.sql", "sql": "create table ods.Report(ID int);"}]},
-            parse_task=lambda _: {}, item_needs_attention=lambda _: (False, []), build_description=lambda **kw: "Checked diff",
+            parse_task=lambda _: {}, item_needs_attention=lambda _: (False, []), build_description=lambda **kw: "Checked diff\n"+description(**kw),
             create_issue=lambda **kw: created.append(kw) or {"issue_id": "SDS-548"}, link_issues=lambda **kw: [],
             deliver_issue=lambda **kw: delivered.append(kw) or {}, build_issue_link=lambda i: f"/issue/{i}")
         result = create_prototype_review_issue(payload, SimpleNamespace(email="eng@example.com"), dependencies=deps)

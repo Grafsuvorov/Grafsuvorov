@@ -2,10 +2,11 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { adminApi } from "../api/admin.js";
 import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
-const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", entity_name: "" };
+const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", entity_name: "", change_comment: "" };
 
 const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onReady, onBusy, onLookupBusy }, ref) {
   const [form, setForm] = useState(INITIAL);
+  const originalSnapshot = useRef(null), generatedLoad = useRef(null);
   const [servers, setServers] = useState([]);
   const [tables, setTables] = useState([]);
   const [tablesError, setTablesError] = useState("");
@@ -28,17 +29,23 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     return () => { active = false; };
   }, [form.target_schema, mode]);
   const change = (name, value) => {
+    if (name === "change_comment") {
+      setForm(prev => ({ ...prev, change_comment: value }));
+      if (generatedLoad.current) { generatedLoad.current = { ...generatedLoad.current, change_comment: value }; onReady(generatedLoad.current); }
+      return;
+    }
+    generatedLoad.current = null;
     onReady(null); setResult(null); setError("");
     const identityChanged = name === "target_schema" || (name === "target_table" && sourceTargetKey(form.target_table) !== sourceTargetKey(value));
     const previousAutoFields = identityChanged ? autoFields.current : {};
-    if (identityChanged) { touched.current = new Set(); loadedTarget.current = ""; }
+    if (identityChanged) { touched.current = new Set(); loadedTarget.current = ""; originalSnapshot.current = null; }
     else touched.current.add(name);
     setForm((prev) => {
       const reset = {};
       if (identityChanged) for (const [field, oldValue] of Object.entries(previousAutoFields)) {
         if (prev[field] === oldValue) reset[field] = INITIAL[field];
       }
-      return { ...prev, ...reset, [name]: value, ...(name === "target_schema" ? { target_table: "", fields: "ALL" } : {}) };
+      return { ...prev, ...reset, ...(identityChanged ? { change_comment: "" } : {}), [name]: value, ...(name === "target_schema" ? { target_table: "", fields: "ALL" } : {}) };
     });
     if (identityChanged) autoFields.current = {};
   };
@@ -70,6 +77,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     && form.entity_name.trim() && form.primary_key.trim() && form.server_id);
   const run = async () => {
     if (loading || detailsLoading) return false;
+    generatedLoad.current = null;
     onReady(null);
     if (!complete) { setError("Заполните источник, target, сервер, ключ и сущность"); return false; }
     setLoading(true); onBusy(true); setError(""); setResult(null);
@@ -79,9 +87,12 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
       if (response?.status !== "ok") throw new Error(response?.error || "Генерация не завершилась успешно");
       if (!response.recreate_sql || (!isOhd && !response.yaml_content)) throw new Error("Функция не вернула полный SQL/YAML. Проверьте результат генерации");
       if (form.fields.trim().toUpperCase() === "ALL" && response.fields) setForm((prev) => ({ ...prev, fields: response.fields }));
-      onReady({ ...form, mode, server_id: Number(form.server_id), fields: response.fields || form.fields,
+      if (originalSnapshot.current === null && response.change_snapshot) originalSnapshot.current = response.change_snapshot;
+      generatedLoad.current = { ...form, mode, server_id: Number(form.server_id), fields: response.fields || form.fields,
+        change_snapshot: originalSnapshot.current,
         load_status: response.status, yaml_content: response.yaml_content || "", yaml_contents: response.yaml_contents || {},
-        recreate_sql: response.recreate_sql, insert_sql: response.insert_sql || "", truncate_sql: response.truncate_sql || "" });
+        recreate_sql: response.recreate_sql, insert_sql: response.insert_sql || "", truncate_sql: response.truncate_sql || "" };
+      onReady(generatedLoad.current);
       return true;
     } catch (e) { setError(e?.message || "Не удалось выполнить функцию загрузки"); return false; }
     finally { setLoading(false); onBusy(false); }
@@ -106,6 +117,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
       {input("distribution_field", "Ключ распределения", "RN")}
       <label className="prototype-step-field"><span className="slow-select-label">Сервер источника</span><select className="slow-entity-select" value={form.server_id} onChange={(e) => change("server_id", e.target.value)}><option value="">Выберите сервер</option>{servers.map((s) => <option key={s.server_id} value={s.server_id}>{s.server_name} · ID {s.server_id}</option>)}</select></label>
       <label className="prototype-step-field prototype-source-fields"><span className="slow-select-label">Поля источника</span><textarea className="slow-entity-select" value={form.fields} onChange={(e) => change("fields", e.target.value)} /><span className="muted">ALL или список полей. Изменение параметров требует повторной генерации только этой таблицы.</span></label>
+      <label className="prototype-step-field prototype-source-fields"><span className="slow-select-label">Что нужно изменить / комментарий для релиза</span><textarea className="slow-entity-select" value={form.change_comment} onChange={(e) => change("change_comment", e.target.value)} placeholder="Например: добавить поля ERDAT и ERNAM; использовать существующую сущность DAILY" /><span className="muted">Попадёт в задачу. Изменение комментария не требует повторной генерации.</span></label>
     </div>
     <button type="button" className="btn btn-primary" disabled={loading || detailsLoading || !complete} onClick={run}>{loading ? "Генерация…" : result?.status === "ok" ? "Перегенерировать эту таблицу" : "Сгенерировать в DEV"}</button>
     {tablesError && <p className="page-error">Не удалось загрузить подсказки таблиц: {tablesError}. Введённое имя проверяется отдельно.</p>}

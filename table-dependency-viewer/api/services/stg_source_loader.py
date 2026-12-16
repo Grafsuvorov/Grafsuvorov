@@ -428,6 +428,11 @@ def run_source_loader(engine, payload: dict[str, Any]) -> dict[str, Any]:
     if not server:
         raise ValueError("Выбранный сервер не найден в tech_etl.source_servers_meta")
 
+    existing = list_target_tables(engine, schema_name, target_table)
+    baseline = next((row for row in existing if row['table_name'] == target_table), next(iter(existing), None))
+    change_snapshot = {"existed": baseline is not None,
+                       "fields": str((baseline or {}).get("fields") or "").split(',') if baseline else []}
+
     raw_connection = engine.raw_connection()
     cursor = raw_connection.cursor()
     try:
@@ -460,4 +465,4 @@ def run_source_loader(engine, payload: dict[str, Any]) -> dict[str, Any]:
         raw_connection.close()
 
     parsed = _parse_output(notices, schema_name, target_table)
-    return {"status": "ok", "notices": notices[-200:], "server": dict(server), **parsed}
+    return {"status": "ok", "notices": notices[-200:], "server": dict(server), "change_snapshot": change_snapshot, **parsed}

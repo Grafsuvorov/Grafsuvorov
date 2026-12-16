@@ -2071,7 +2071,7 @@ class SourceLoaderSapNamesTests(unittest.TestCase):
                     def __exit__(self, *args): return False
                     def execute(self, *args):
                         return SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: {
-                            "server_id": 2, "source_type": "oracle", "server_name": "oracle_sap_bi_prod"}))
+                            "server_id": 2, "source_type": "oracle", "server_name": "oracle_sap_bi_prod"}, all=lambda: []))
                     def raw_connection(self): return raw
                 result = stg_source_loader.run_source_loader(Engine(), dict(
                     source_schema="SAPSR3", source_table=source, target_schema="stg", target_table=target,

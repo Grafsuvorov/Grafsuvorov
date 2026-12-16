@@ -20,3 +20,6 @@ api/services/prototype_review_ohd.py
 api/services/prototype_source_batch.py
 api/services/prototype_review_issue_workflow.py
 src/components/PrototypeSourceLoadPanel.jsx
+api/services/prototype_task_description.py
+api/services/stg_source_loader.py
+api/schemas/prototype_review.py

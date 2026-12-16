@@ -242,3 +242,6 @@ POST /api/admin/prototype-review/create-issue
 В КХД SQL и STG выполняются в `DEV_DATABASE_URL`, в ОХД — только в `OHD_DEV_DATABASE_URL`. Сервисная учётная запись БД и токены GitLab/YouTrack берутся из настроек сервера. Получателем задачи, MR и уведомлений управляет та же логика приложения, что и при работе через интерфейс.
 
 Для `/source-load/table-details` параметры существующих объектов с `on_dbt=true` берутся из dbt registry YAML; для legacy-сущностей КХД — из ETL YAML/SQL. ОХД читает свой dbt registry. Поле `fields` существующей таблицы берётся только из DEV-колонок, без `DTTM_INSERTED`, `DTTM_UPDATED`, `JOB_NAME`, `DELETED_FLAG`, `IS_ACTUAL`, `RN`. `fields_source=dev` означает физические колонки, `unspecified` — таблицы ещё нет и используется `ALL`. `metadata_source=dbt|etl|none` указывает источник остальных параметров.
+
+
+При генерации `/source-load/run` возвращается `change_snapshot: {"existed": true, "fields": ["ID", "OLD_FIELD"]}` — состояние DEV до вызова функции. Сохраните первый снимок карточки и передайте его в соответствующем элементе `source_loads` при создании задачи; результат повторной генерации не должен заменять исходный снимок. Необязательный `change_comment` содержит пояснение аналитика для релиза. API использует эти сведения для описания, а не для изменения SQL или определения порядка выполнения.

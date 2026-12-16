@@ -961,6 +961,7 @@ def _prototype_multi_issue_description(
     review_items: list[dict[str, Any]],
     deleted_files: Optional[list[dict[str, Any]]] = None,
 ) -> str:
+    from .services.prototype_task_description import task_objects, source_load_description
     def _format_duration(seconds: Any) -> str:
         try:
             numeric = float(seconds or 0)
@@ -1003,7 +1004,11 @@ def _prototype_multi_issue_description(
     if deleted_paths:
         lines.extend(["", "## Удалённые SQL-объекты"])
         lines.extend(f"- `{path}`" for path in deleted_paths)
-    for index, item in enumerate(review_items, start=1):
+    objects = task_objects(review_items, task_context.get("source_loads") or [])
+    for index, item in enumerate(objects, start=1):
+        if "_source_load" in item:
+            lines.extend(["", source_load_description(item["_source_load"], index)])
+            continue
         needs_attention, missing = _prototype_item_needs_attention(item)
         item_row_count = item.get("row_count")
         if item_row_count is None:

@@ -263,17 +263,11 @@ def create_prototype_review_issue(
     )
     description = dependencies.build_description(
         mr=bundle.get("mr") or {},
-        task_context=task_context,
+        task_context={**task_context, "source_loads": source_loads},
         initiator={"email": getattr(user, "email", None), "username": getattr(user, "username", None)},
         review_items=review_items,
         deleted_files=bundle.get("deleted_files") or [],
     )
-    for index, load in enumerate(source_loads, 1):
-        description += f"\n\n## STG {index}\n\n" + "\n".join([
-            f'**Таблица target:** {load["target_schema"]}."{load["target_table"]}";',
-            f'**Источник:** {load.get("source_schema")}.{load.get("source_table")};',
-            f'**Расписание:** {load.get("entity_name")};',
-        ])
     issue_result = dependencies.create_issue(
         base_url=dependencies.youtrack_url,
         project_id=dependencies.youtrack_project_id,

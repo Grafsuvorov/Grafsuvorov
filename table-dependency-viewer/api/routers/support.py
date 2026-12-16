@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from uuid import UUID
 import logging
 from fastapi import APIRouter, HTTPException, Request, Query
@@ -31,6 +31,7 @@ class Edit(BaseModel):
     reason: str = Field(..., min_length=5, max_length=500)
     operation_id: UUID
     confirmation: str = ''
+    additional_roles: list[Annotated[str, Field(min_length=1, max_length=500)]] = Field(default_factory=list, max_length=19)
 
     class Config:
         extra = 'forbid'
@@ -118,7 +119,7 @@ def build_support_router(get_user, get_engine):
         authorized(request); checked(table)
         def execute():
             before, after = args(payload)
-            return service.preview(get_engine(), payload.action, before, after)
+            return service.preview(get_engine(), payload.action, before, after, additional_roles=payload.additional_roles)
         return run(execute)
 
     @router.post('/tables/{table}/apply')
@@ -127,6 +128,7 @@ def build_support_router(get_user, get_engine):
         def execute():
             before, after = args(payload)
             return service.apply(get_engine(), operation_id=str(payload.operation_id), user=user,
-                action=payload.action, before=before, after=after, reason=payload.reason.strip(), confirmation=payload.confirmation)
+                action=payload.action, before=before, after=after, reason=payload.reason.strip(), confirmation=payload.confirmation,
+                additional_roles=payload.additional_roles)
         return run(execute)
     return router

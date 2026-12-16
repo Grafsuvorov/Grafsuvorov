@@ -28,3 +28,5 @@
 .key-change-arrow{align-self:center;justify-self:center;font-size:22px;color:var(--muted,#94a3b8)}
 @media(max-width:640px){.maintenance-target-label{min-width:0;flex-basis:100%}.key-change-comparison{grid-template-columns:minmax(0,1fr)}.key-change-arrow{transform:rotate(90deg)}.maintenance-fields.key-task-fields{max-width:100%}}
 .maintenance-page a{color:#7dd3fc;text-decoration-color:#7dd3fc66;text-underline-offset:3px}.maintenance-page a:hover{color:#bae6fd}
+
+.support-extra-roles{display:grid;gap:12px}.support-role-row{display:flex;align-items:end;gap:12px}.support-role-row>label{flex:1;min-width:0}.support-extra-roles>button{justify-self:start}.support-extra-roles>small{color:var(--muted-text,#94a3b8)}

@@ -164,16 +164,34 @@ def _preview(conn, action, before, after):
     return {'action': action, 'before': before, 'after': after, 'table': TABLE_NAME, 'environment': 'DEV'}
 
 
-def preview(engine, action, before, after):
+def _edit_rows(action, after, additional_roles):
+    if additional_roles and action != 'insert':
+        raise ValueError('Несколько ролей можно назначить только при добавлении записей')
+    roles = [after['role'], *(additional_roles or [])]
+    if len(roles) > 20:
+        raise ValueError('За один раз можно добавить не более 20 ролей')
+    roles = [str(role).strip() for role in roles]
+    if any(not role or len(role) > 500 or any(ord(char) < 32 for char in role) for role in roles):
+        raise ValueError('Заполните каждую роль без управляющих символов, не более 500 символов')
+    if len(set(roles)) != len(roles):
+        raise ValueError('Одна роль указана несколько раз')
+    return [{**after, 'role': role} for role in roles]
+
+
+def preview(engine, action, before, after, *, additional_roles=None):
+    rows = _edit_rows(action, after, additional_roles)
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL statement_timeout = '10s'"))
-        return _preview(conn, action, before, after)
+        previews = [_preview(conn, action, before, row) for row in rows]
+        return {**previews[0], 'rows': rows, 'row_count': len(rows)}
 
 
-def apply(engine, *, operation_id, user, action, before, after, reason, confirmation):
+def apply(engine, *, operation_id, user, action, before, after, reason, confirmation, additional_roles=None):
     if confirmation != after['ad_user']:
         raise ValueError('Для подтверждения введите логин пользователя из новой записи')
-    digest = hashlib.sha256(encoded({'table': TABLE_NAME, 'action': action, 'before': before, 'after': after, 'reason': reason}).encode()).hexdigest()
+    rows = _edit_rows(action, after, additional_roles)
+    audit_after = after if len(rows) == 1 else {'ad_user': after['ad_user'], 'rows': rows}
+    digest = hashlib.sha256(encoded({'table': TABLE_NAME, 'action': action, 'before': before, 'after': audit_after, 'reason': reason}).encode()).hexdigest()
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL lock_timeout = '3s'"))
         conn.execute(text("SET LOCAL statement_timeout = '15s'"))
@@ -187,12 +205,16 @@ def apply(engine, *, operation_id, user, action, before, after, reason, confirma
             if previous['actor_email'] != user.email or previous['request_hash'] != digest:
                 raise EditConflict('Идентификатор операции уже использован для другого изменения')
             return {'status': 'saved', 'operation_id': operation_id, 'replayed': True}
-        _preview(conn, action, before, after)
+        for row in rows:
+            _preview(conn, action, before, row)
         _take_backup(conn, operation_id, user.email)
         if action == 'insert':
-            result = conn.execute(text('''INSERT INTO rls.rls_bi_users
-                (ad_user, "role", role_descr, "timestamp", is_deleted)
-                VALUES (:ad_user, :role, :role_descr, :timestamp, :is_deleted)'''), after)
+            for row in rows:
+                result = conn.execute(text('''INSERT INTO rls.rls_bi_users
+                    (ad_user, "role", role_descr, "timestamp", is_deleted)
+                    VALUES (:ad_user, :role, :role_descr, :timestamp, :is_deleted)'''), row)
+                if result.rowcount != 1:
+                    raise EditConflict('Не удалось добавить все роли; изменения отменены')
         else:
             params = {**after, 'old_user': before['ad_user'], 'old_role': before['role']}
             result = conn.execute(text('''UPDATE rls.rls_bi_users SET "role"=:role,
@@ -206,7 +228,7 @@ def apply(engine, *, operation_id, user, action, before, after, reason, confirma
             VALUES (:id,:email,:role,:table,:action,:reason,:hash,:before,:after)'''),
             {'id': operation_id, 'email': user.email, 'role': user.role, 'table': TABLE_NAME,
              'action': action, 'reason': reason, 'hash': digest, 'before': encoded(before) if before else None,
-             'after': encoded(after)})
+             'after': encoded(audit_after)})
     return {'status': 'saved', 'operation_id': operation_id, 'replayed': False}
 
 

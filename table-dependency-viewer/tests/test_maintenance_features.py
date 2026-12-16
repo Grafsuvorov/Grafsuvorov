@@ -109,6 +109,64 @@ class SupportTests(unittest.TestCase):
     def backup(self):
         with self.db.connect() as conn:
             return conn.execute('SELECT * FROM rls.app_support_bi_users_backup ORDER BY ad_user').mappings().all()
+    def test_multiple_roles_share_backup_audit_and_safe_replay(self):
+        payload=self.payload();payload['additional_roles']=[' BI_READ ']
+        preview=self.call('preview',payload)
+        self.assertEqual(preview.status_code,200,preview.text)
+        self.assertEqual(preview.json()['row_count'],2)
+        self.assertEqual([row['role'] for row in preview.json()['rows']],['BI_ALL','BI_READ'])
+        self.assertEqual(self.db.rows(),[])
+        self.assertEqual(self.call('apply',payload).status_code,200)
+        self.assertEqual([row['role'] for row in self.db.rows()],['BI_ALL','BI_READ'])
+        self.assertEqual(self.backup(),[])
+        self.assertEqual(sum(q.startswith('DELETE FROM rls.app_support_bi_users_backup_state') for q in self.db.sql),1)
+        history=self.client.get('/api/support/tables/bi-users/history',headers=self.headers).json()['items']
+        self.assertEqual(len(history),1)
+        self.assertEqual(history[0]['actor_email'],'staff@example.com')
+        self.assertEqual([r['role'] for r in history[0]['after']['rows']],['BI_ALL','BI_READ'])
+        self.assertTrue(self.call('apply',payload).json()['replayed'])
+        self.assertEqual(len(self.db.rows()),2)
+        altered={**payload,'additional_roles':['OTHER']}
+        self.assertEqual(self.call('apply',altered).status_code,409)
+
+    def test_multiple_roles_conflict_never_partially_adds(self):
+        initial=self.payload();self.assertEqual(self.call('apply',initial).status_code,200)
+        payload=self.payload();payload['after']['role']='NEW_ROLE';payload['additional_roles']=['BI_ALL']
+        self.assertEqual(self.call('preview',payload).status_code,409)
+        self.assertEqual(self.call('apply',payload).status_code,409)
+        self.assertEqual([r['role'] for r in self.db.rows()],['BI_ALL'])
+        self.assertEqual(self.backup(),[])
+
+    def test_multiple_roles_roll_back_on_second_insert_or_audit_failure(self):
+        payload=self.payload();payload['additional_roles']=['BI_READ']
+        original=Connection.execute
+        def fail_second(connection, query, params=None):
+            if str(query).startswith('INSERT INTO rls.rls_bi_users') and params.get('role')=='BI_READ':
+                raise RuntimeError('second insert failed')
+            return original(connection,query,params)
+        with patch.object(Connection,'execute',fail_second):
+            self.assertEqual(self.call('apply',payload).status_code,503)
+        self.assertEqual(self.db.rows(),[])
+        self.db.fail_audit=True
+        self.assertEqual(self.call('apply',payload).status_code,503)
+        self.assertEqual(self.db.rows(),[])
+        self.db.fail_audit=False
+        self.assertEqual(self.call('apply',payload).status_code,200)
+        self.assertEqual(len(self.db.rows()),2)
+        self.assertEqual(self.backup(),[])
+
+    def test_multiple_roles_validation_and_authorization(self):
+        for extra in (['BI_ALL'],[' '],['bad\nrole'],['x']*20):
+            payload=self.payload();payload['additional_roles']=extra
+            self.assertIn(self.call('apply',payload).status_code,(400,422))
+        payload=self.payload();payload['additional_roles']=['BI_READ']
+        for role in ('analyst','viewer'):
+            response=self.client.post('/api/support/tables/bi-users/apply',json=payload,headers={'x-test-role':role})
+            self.assertEqual(response.status_code,403)
+        payload['action']='update';payload['before']=payload['after']
+        self.assertEqual(self.call('apply',payload).status_code,400)
+        self.assertEqual(self.db.rows(),[])
+
     def test_backup_replaces_full_snapshot_and_replay_does_not_replace_it(self):
         first=self.payload()
         self.assertEqual(self.call('apply',first).status_code,200)

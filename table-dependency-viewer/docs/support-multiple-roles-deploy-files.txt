@@ -1,0 +1,12 @@
+Обновить от корня проекта:
+api/routers/support.py
+api/services/support_tables.py
+src/components/SupportPage.jsx
+src/style/maintenance.css
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Миграция таблиц не требуется. Пользователь вводится один раз,
+дополнительные роли добавляются через «+ Ещё роль».
+Для существующего пользователя есть кнопка «+ Роли».

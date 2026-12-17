@@ -149,7 +149,7 @@ def publish_dbt_registry(
         obsolete.update({path:(target_fqn,content) for path,content in old_files.items() if path not in dbt_files})
         if object_type=='VIEW':continue
         duplicates_path=dbt_duplicates_path(schema_name,table_name)
-        dbt_files[duplicates_path]={'target_fqn':target_fqn,'file_path':duplicates_path,'file_kind':'dq_model','key_attributes':item.get('key_attributes') or []}
+        dbt_files[duplicates_path]={'target_fqn':target_fqn,'file_path':duplicates_path,'file_kind':'dq_model','table_name':spelling.split('.',1)[1],'key_attributes':item.get('key_attributes') or []}
         nulls_path=dbt_nulls_path(schema_name,table_name)
         dbt_files[nulls_path]={'target_fqn':target_fqn,'file_path':nulls_path,'file_kind':'nulls_model','null_conditions':[str(value).strip() for value in item.get('null_conditions') or [] if str(value).strip()]}
 
@@ -164,7 +164,7 @@ def publish_dbt_registry(
         file_path = file_data["file_path"]
         existing_content = repository.read(file_path)
         if file_data["file_kind"] == "dq_model":
-            content = update_duplicates_model(existing_content, file_data["key_attributes"]) if existing_content is not None else build_duplicates_model({"key_attributes": file_data["key_attributes"]})
+            content = update_duplicates_model(existing_content, file_data["key_attributes"], table_name=file_data["table_name"]) if existing_content is not None else build_duplicates_model({"key_attributes": file_data["key_attributes"], "table_name": file_data["table_name"]})
         elif file_data["file_kind"] == "nulls_model":
             if not file_data["null_conditions"]:
                 if existing_content is None:

@@ -2,6 +2,8 @@
 
 import ast
 import json
+import io
+import tokenize
 import os
 import re
 from pathlib import Path
@@ -152,9 +154,65 @@ def dbt_key_list(key_attributes: list[Any]) -> str:
     return "[" + ", ".join("'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'" for value in values) + "]"
 
 
+def _dq_table_alias(content: str, table_name: str | None) -> str:
+    """Set a real config keyword, leaving other settings and SQL untouched."""
+    if table_name is None:
+        return content
+    table_name = str(table_name)
+    if table_name.startswith('"') and table_name.endswith('"'):
+        table_name = table_name[1:-1].replace('""', '"')
+    if not table_name:
+        raise ValueError('Не определено физическое имя таблицы для DQ alias')
+    match = re.search(r'\{\{-?\s*(config\s*\()', content)
+    if not match:
+        raise ValueError('В DQ-модели не найден config для добавления alias')
+    start = match.start(1)
+    source = content[start:]
+    lines = source.splitlines(keepends=True)
+    depth = 0
+    end = None
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.OP and token.string == '(':
+                depth += 1
+            elif token.type == tokenize.OP and token.string == ')':
+                depth -= 1
+                if depth == 0:
+                    end = sum(map(len, lines[:token.end[0]-1])) + token.end[1]
+                    break
+        call = ast.parse(source[:end], mode='eval').body if end is not None else None
+    except (SyntaxError, tokenize.TokenError, IndentationError) as exc:
+        raise ValueError('Не удалось разобрать config DQ-модели для alias') from exc
+    if not isinstance(call, ast.Call):
+        raise ValueError('Не удалось разобрать config DQ-модели для alias')
+    def offset(line, column):
+        # AST columns are UTF-8 byte offsets; token positions use characters.
+        return start + sum(map(len, lines[:line-1])) + len(lines[line-1].encode('utf-8')[:column].decode('utf-8'))
+    aliases = [keyword for keyword in call.keywords if keyword.arg == 'alias']
+    if len(aliases) > 1:
+        raise ValueError('В DQ-модели найдено несколько параметров alias')
+    value = json.dumps(table_name, ensure_ascii=False)
+    if aliases:
+        node = aliases[0].value
+        begin, finish = offset(node.lineno, node.col_offset), offset(node.end_lineno, node.end_col_offset)
+        return content[:begin] + value + content[finish:]
+    arguments = [*call.args, *[keyword.value for keyword in call.keywords]]
+    if arguments:
+        last = max(arguments, key=lambda node: (node.end_lineno, node.end_col_offset))
+        position = offset(last.end_lineno, last.end_col_offset)
+        return content[:position] + ',\n    alias              = ' + value + content[position:]
+    position = start + end - 1
+    return content[:position] + '\n    alias              = ' + value + '\n' + content[position:]
+
+
 def build_duplicates_model(item: dict[str, Any]) -> str:
     check_columns = dbt_key_list(item.get("key_attributes") or [])
-    return "\n".join(["{{- config(", "    error_code         = 'dq_all0001',", "    detail_store_flag  = true,", "    detail_store_limit = none,", "    check_type         = 'duplicates',", f"    check_columns      = {check_columns},", "    tags               = ['dq', 'technical', 'duplicates']", "    ) -}}", ""])
+    content = "\n".join(["{{- config(", "    error_code         = 'dq_all0001',", "    detail_store_flag  = true,", "    detail_store_limit = none,", "    check_type         = 'duplicates',", f"    check_columns      = {check_columns},", "    tags               = ['dq', 'technical', 'duplicates']", "    ) -}}", ""])
+
+    table_name = item.get('table_name')
+    if table_name is None and '.' in str(item.get('target_fqn') or ''):
+        table_name = item['target_fqn'].split('.', 1)[1]
+    return _dq_table_alias(content, table_name)
 
 
 def build_nulls_model(item: dict[str, Any]) -> str:
@@ -165,10 +223,10 @@ def build_nulls_model(item: dict[str, Any]) -> str:
     return "\n".join(["{{- config(", "    error_code         = 'dq_all0003',", "    detail_store_flag  = true,", "    detail_store_limit = none,", "    check_type         = 'nulls',", "    check_conditions   = [", rendered, "    ],", "    check_filter       = none,", "    tags               = ['dq', 'technical', 'nulls']", "    ) -}}", ""])
 
 
-def update_duplicates_model(content: str, key_attributes: list[Any]) -> str:
+def update_duplicates_model(content: str, key_attributes: list[Any], table_name: str | None = None) -> str:
     check_columns = dbt_key_list(key_attributes)
     pattern = re.compile(r"(?P<prefix>\bcheck_columns\s*=\s*)\[(?P<body>.*?)\]", re.DOTALL)
-    source = str(content or "")
+    source = _dq_table_alias(str(content or ""), table_name)
     if len(list(pattern.finditer(source))) != 1:
         raise ValueError("В DQ-модели не найден единственный параметр check_columns")
     updated = pattern.sub(lambda match: f"{match.group('prefix')}{check_columns}", source, count=1)

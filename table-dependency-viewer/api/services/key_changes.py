@@ -119,7 +119,7 @@ def make_plan(context, mode, schema, table, keys, reason, direction):
         elif item['kind'] == 'delete':
             after = None
         else:
-            after = update_duplicates_model(before, keys) if before else build_duplicates_model({'key_attributes':keys})
+            after = update_duplicates_model(before, keys, table_name=table) if before else build_duplicates_model({'key_attributes':keys,'table_name':table})
         if before != after:
             files.append({**item, 'after':after})
     if not files:

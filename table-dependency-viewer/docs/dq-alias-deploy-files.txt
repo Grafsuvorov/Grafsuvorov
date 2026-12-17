@@ -1,0 +1,13 @@
+Обновить файлы от корня проекта:
+api/services/prototype_review_dbt.py
+api/services/prototype_review_delivery.py
+api/services/key_changes.py
+
+После завершения активных Prototype Review:
+docker compose up -d --build api
+
+DQ duplicates получает alias с точным физическим именем таблицы.
+Слеши и регистр сохраняются; техническое имя файла остаётся безопасным.
+При повторной публикации DQ отсутствующий/неверный alias исправляется.
+Применяется к КХД, ОХД и отдельной смене ключа.
+Существующие MR автоматически не переписываются.

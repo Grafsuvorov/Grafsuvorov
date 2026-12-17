@@ -1,11 +1,10 @@
-dq_ods_s_rusalcloseinv_ral_s_duplicates.sql
-
-{{- config(
-    error_code         = 'dq_all0001',
-    detail_store_flag  = true,
-    detail_store_limit = none,
-    check_type         = 'duplicates',
-    check_columns      = ['vbeln', 'bukrs', 'belnr', 'gjahr', 'budat', 'closetype'],
-    tags               = ['dq', 'technical', 'duplicates'],
-    alias              = "/rusal/closeinv_ral"
-    ) -}}
+SELECT
+    schemaname,
+    pg_size_pretty(
+        SUM(pg_total_relation_size(
+            quote_ident(schemaname) || '.' || quote_ident(tablename)
+        ))::bigint
+    ) AS total_size
+FROM pg_tables
+WHERE schemaname = 'dm_proct'
+GROUP BY schemaname;

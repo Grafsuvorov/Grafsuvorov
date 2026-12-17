@@ -1,0 +1,23 @@
+Файлы приложения для обновления от корня проекта:
+api/main.py
+api/routers/support.py
+api/routers/key_changes.py
+api/services/key_changes.py
+api/services/support_catalog.py
+src/components/SupportPage.jsx
+src/components/KeyChangePage.jsx
+src/components/TaskParametersForm.jsx
+
+Служебные таблицы DEV (можно заранее выполнить от владельца БД):
+scripts/maintenance_dev_setup.sql
+
+Три рабочие таблицы rls должны существовать в DEV.
+Примеры данных автоматически не добавляются.
+Бэкапы независимы; журнал общий с указанием таблицы.
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+В смене ключа заполните общие параметры до проверки ключа.
+После изменения параметров предпросмотр строится заново.
+Слот релиза добавляется в связанные тикеты как в Prototype Review.

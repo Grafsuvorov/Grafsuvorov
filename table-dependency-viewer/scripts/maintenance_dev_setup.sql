@@ -1,5 +1,5 @@
 -- Выполнять только в DEV Greenplum, который задан в DEV_DATABASE_URL.
--- Создаёт служебные журналы и пустую таблицу бэкапа; rls.rls_bi_users и её данные не меняются.
+-- Создаёт журналы и пустые таблицы бэкапов; рабочие таблицы rls и их данные не меняются.
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS tech_etl;
 CREATE TABLE IF NOT EXISTS tech_etl.app_support_change (
@@ -28,6 +28,35 @@ CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup (
     backup_created_at timestamptz NOT NULL DEFAULT now()
 ) DISTRIBUTED BY (ad_user);
 CREATE TABLE IF NOT EXISTS rls.app_support_bi_users_backup_state (
+    id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (id);
+
+-- Независимые бэкапы дополнительных таблиц поддержки.
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_pbe_users_backup (
+    ad_user varchar(500), "role" varchar(500), role_descr varchar(500), "timestamp" date, is_deleted boolean,
+    backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
+    backup_created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (ad_user);
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_pbe_users_backup_state (
+    id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (id);
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_roles_backup (
+    "role" varchar, unit_id varchar, rls_type varchar, dt_created date, source_system varchar,
+    backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
+    backup_created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY ("role");
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_roles_backup_state (
+    id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY (id);
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_pbe_roles_backup (
+    "role" varchar, unit_id varchar, rls_type varchar, dt_created date, source_system varchar,
+    backup_operation_id text NOT NULL, backup_actor_email text NOT NULL,
+    backup_created_at timestamptz NOT NULL DEFAULT now()
+) DISTRIBUTED BY ("role");
+CREATE TABLE IF NOT EXISTS rls.app_support_bi_pbe_roles_backup_state (
     id integer PRIMARY KEY, operation_id text NOT NULL, actor_email text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 ) DISTRIBUTED BY (id);

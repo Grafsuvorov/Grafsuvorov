@@ -15203,15 +15203,17 @@ def _key_change_context(mode, schema, table):
 def _key_change_issue(user, plan):
     from .services.key_changes import key_change_description
     deps=_prototype_issue_workflow_dependencies()
+    task_context=plan.get('task_context') or {}
     options=dict(base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
         token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
-        ssl_verify=deps.youtrack_ssl_verify,summary=f"Изменение ключа таблицы {plan['schema']}.{plan['table']}",
+        ssl_verify=deps.youtrack_ssl_verify,summary=task_context.get('summary') or f"Изменение ключа таблицы {plan['schema']}.{plan['table']}",
         description=key_change_description(user, plan),
         direction=plan['direction'],direction_field_name=deps.direction_field_name,
         business_key_changed=True,business_key_changed_field_name=deps.business_key_changed_field_name,
         default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
         card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
-        assignee_query=user.email,assignee_fallback_query=deps.assignee_query,watcher_email=user.email)
+        assignee_query=user.email,assignee_fallback_query=deps.assignee_query,watcher_email=user.email,
+        release_date=task_context.get('release_date'),release_date_field_name=deps.release_date_field_name)
     if plan['mode']=='ohd':
         settings=ohd_settings()
         options.update(project_id=settings['youtrack_project_id'],project=settings['youtrack_project'],
@@ -15219,12 +15221,28 @@ def _key_change_issue(user, plan):
             estimate_field_name='Оценка (чел./час.)',card_type_field_name='Тип карточки',card_type_value='Task',
             custom_fields_override=OHD_YOUTRACK_FIELDS,custom_fields_project_id=OHD_VERIFIED_PROJECT_ID,
             required_custom_fields=('Оценка (чел./час.)',settings['direction_field'],'Тип карточки'))
+    if task_context.get('parent_issue'):
+        parent=get_ytrack_issue_context(base_url=options['base_url'],token=options['token'],
+            issue_id=task_context['parent_issue'],direction_field_name=options['direction_field_name'],
+            ssl_verify=options['ssl_verify'])
+        if parent.get('direction'):
+            options['direction']=parent['direction']
     issue=create_ytrack_issue(**options)
     return {**issue,'link':_build_ytrack_link(issue.get('issue_id'))}
 
 
 def _key_change_comment(plan, issue, result):
     token=ohd_settings()['youtrack_token'] if plan['mode']=='ohd' else YOUTRACK_TOKEN
+    task_context=plan.get('task_context') or {}
+    linked=list(dict.fromkeys([*(task_context.get('linked_issues') or []), *([task_context['release_slot']] if task_context.get('release_slot') else [])]))
+    if linked:
+        result['issue_links']=link_ytrack_issues(base_url=YOUTRACK_URL,token=token,issue_id=issue['issue_id'],
+            linked_issue_ids=linked,ssl_verify=YOUTRACK_SSL_VERIFY)
+        if result['issue_links'].get('errors'):
+            result['comment_error']='Не все связи с задачами и релизом добавлены; проверьте YouTrack'
+    if task_context.get('parent_issue'):
+        result['parent_link']=link_ytrack_parent_issue(base_url=YOUTRACK_URL,token=token,issue_id=issue['issue_id'],
+            parent_issue_id=task_context['parent_issue'],ssl_verify=YOUTRACK_SSL_VERIFY)
     add_ytrack_issue_comment(base_url=YOUTRACK_URL,token=token,issue_id=issue['issue_id'],ssl_verify=YOUTRACK_SSL_VERIFY,
         text='Изменение ключа: MR готовы к проверке.\n'+'\n'.join(m['mr_url'] for m in result['merge_requests'] if m.get('mr_url')))
 

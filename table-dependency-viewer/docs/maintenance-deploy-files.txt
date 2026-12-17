@@ -30,3 +30,6 @@ src/components/PrototypeSqlVariantMapping.jsx
 src/components/TeamDispatchBoard.jsx
 api/services/prototype_review_delivery.py
 api/services/dbt_metadata_layout.py
+
+api/services/support_catalog.py
+src/components/TaskParametersForm.jsx

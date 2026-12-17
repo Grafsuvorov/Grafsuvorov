@@ -36,13 +36,15 @@ def key_change_description(user, plan):
                   '- После релиза проверить уникальность и отсутствие NULL по новому ключу.',
                   '', '## Проверка в DEV'])
     checks = plan.get('checks') or {}
+    number = lambda value: '—' if value is None else f'{int(value):,}'.replace(',', ' ')
     if checks:
-        lines.extend([f'Строк: {checks.get("row_count", "—")}.',
-                      f'Групп дублей: {checks.get("duplicate_groups", "—")}. Строк с NULL: {checks.get("null_rows", "—")}.'])
+        lines.extend([f'Строк: {number(checks.get("row_count"))}.',
+                      f'Групп дублей: {number(checks.get("duplicate_groups"))}. Строк с NULL: {number(checks.get("null_rows"))}.'])
     else:
         lines.append('Выполнены проверки дублей и NULL по новому ключу.')
-    lines.extend(['', '## Файлы MR', *[f'- {file["repository"]}: `{file["path"]}`' for file in plan['files']],
-                  '', 'Изменяется логический ключ загрузки/DQ. Пересоздание таблицы и физический ALTER TABLE не выполняются.'])
+    if (plan.get('task_context') or {}).get('description'):
+        lines.extend(['', '## Комментарий', plan['task_context']['description']])
+    lines.extend(['', '## Файлы MR', *[f'- {file["repository"]}: `{file["path"]}`' for file in plan['files']]])
     return '\n'.join(lines)
 
 
@@ -149,11 +151,12 @@ class KeyChanges:
         context = self.context(mode, columns['schema'], columns['table'])
         return {**columns,'old_keys':context['old_keys']}
 
-    def preview(self, user, mode, schema, table, keys, reason, direction):
+    def preview(self, user, mode, schema, table, keys, reason, direction, task_context=None):
         with self.source_engine(mode) as engine:
             counts = check_keys(engine, schema, table, keys)
         context = self.context(mode, counts['schema'], counts['table'])
         plan = make_plan(context, mode, counts['schema'], counts['table'], keys, reason, direction)
+        plan['task_context'] = task_context or {}
         plan['checks'] = {key: counts[key] for key in ('row_count', 'duplicate_groups', 'null_rows')}
         operation = str(uuid4())
         with self.engine.begin() as conn:
@@ -232,7 +235,8 @@ class KeyChanges:
             return result
         if self.comment:
             try:self.comment(plan,issue,result)
-            except Exception:result['comment_error']='MR созданы, комментарий в YouTrack не добавлен'
+            except Exception:result['comment_error']='MR созданы, не все связи или комментарий в YouTrack добавлены'
+            self._save(operation,'done',issue=issue,result=result)
         return result
 
 

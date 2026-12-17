@@ -1,8 +1,20 @@
 import logging
 from typing import Annotated, Literal
+from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, Field
+
+
+class TaskParameters(BaseModel):
+    summary: str = Field('', max_length=500)
+    description: str = Field('', max_length=5000)
+    release_date: date | None = None
+    release_slot: str = Field('', max_length=64, pattern=r'^(?:[A-Z][A-Z0-9_]*-\d+)?$')
+    parent_issue: str = Field('', max_length=64, pattern=r'^(?:[A-Z][A-Z0-9_]*-\d+)?$')
+    linked_issues: list[Annotated[str, Field(max_length=64, pattern=r'^[A-Z][A-Z0-9_]*-\d+$')]] = Field(default_factory=list, max_length=50)
+    class Config:
+        extra='forbid'
 
 
 class KeyPreview(BaseModel):
@@ -12,6 +24,7 @@ class KeyPreview(BaseModel):
     keys: list[Annotated[str, Field(min_length=1,max_length=500)]] = Field(..., min_length=1, max_length=64)
     reason: str = Field(..., min_length=5, max_length=1000)
     direction: str = Field(..., min_length=1, max_length=500)
+    task_context: TaskParameters = Field(default_factory=TaskParameters)
     class Config:
         extra='forbid'
 
@@ -45,7 +58,7 @@ def build_key_change_router(get_user, get_service):
         if len(payload.reason.strip())<5 or not payload.direction.strip():
             raise HTTPException(400,'Заполните причину и направление')
         return run(lambda:get_service().preview(user,payload.mode,payload.schema_name.strip(),payload.table_name.strip(),
-            payload.keys,payload.reason.strip(),payload.direction.strip()))
+            payload.keys,payload.reason.strip(),payload.direction.strip(),task_context=payload.task_context.model_dump(mode='json')))
     @router.post('/apply')
     def apply(payload:KeyApply,request:Request):
         user=get_user(request)

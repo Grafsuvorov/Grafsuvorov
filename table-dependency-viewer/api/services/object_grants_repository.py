@@ -25,16 +25,17 @@ def etl_repository(*, fallback_project, token, api_url, ssl_verify):
         project=_parse_gitlab_project(origin)
     project=project or _parse_gitlab_project(fallback_project)
     return dict(project=project,token=os.getenv('OBJECT_GRANTS_ETL_TOKEN','').strip() or token,
-                api_url=api_url,ssl_verify=ssl_verify,target_branch='master')
+                api_url=api_url,ssl_verify=ssl_verify,target_branch=os.getenv('OBJECT_GRANTS_ETL_BRANCH','').strip() or 'main')
 
 
 def load_etl_yaml(repo, path, *, read_file=None, request=None):
     read_file=read_file or file_content
     request=request or _gitlab_json_request
     options={key:repo[key] for key in ('project','token','api_url','ssl_verify')}
-    content=read_file(file_path=path,ref='master',**options)
+    target=repo['target_branch']
+    content=read_file(file_path=path,ref=target,**options)
     if content is not None:return content
-    context=f"GitLab: {urlsplit(repo['api_url']).hostname}; проект: {repo['project']}; ветка: master"
+    context=f"GitLab: {urlsplit(repo['api_url']).hostname}; проект: {repo['project']}; ветка: {target}"
     try:
         request(path='',method='GET',**options)
     except ValueError as error:
@@ -42,9 +43,9 @@ def load_etl_yaml(repo, path, *, read_file=None, request=None):
         raise ValueError('GitLab не подтвердил доступ к ETL-проекту. '+context+
                          '. Проверьте выбранный проект и доступ токена; путь YAML ещё не проверен.') from None
     try:
-        request(path='repository/branches/'+quote('master',safe=''),method='GET',**options)
+        request(path='repository/branches/'+quote(target,safe=''),method='GET',**options)
     except ValueError as error:
         if 'GitLab вернул 404' not in str(error):raise
-        raise ValueError('Ветка master ETL-проекта не найдена или недоступна. '+context) from None
-    raise ValueError('ETL-проект и ветка master доступны, но GitLab не вернул YAML: '+path+'. '+context+
+        raise ValueError('Ветка '+target+' ETL-проекта не найдена или недоступна. '+context) from None
+    raise ValueError('ETL-проект и ветка '+target+' доступны, но GitLab не вернул YAML: '+path+'. '+context+
                      '. Проверьте наличие файла именно в этой ветке и регистр пути.')

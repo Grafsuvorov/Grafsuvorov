@@ -2,6 +2,7 @@ import ast
 import base64
 import copy
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -167,7 +168,7 @@ class GrantsTests(unittest.TestCase):
         publisher.assert_not_called();self.service.create_issue.assert_called_once()
         self.assertEqual(result['issue']['issue_id'],'DWH-100')
 
-    def test_publish_starts_and_targets_master_with_revision_guards(self):
+    def test_publish_starts_and_targets_main_with_revision_guards(self):
         calls=[]
         def request(**kw):
             calls.append(kw)
@@ -177,15 +178,15 @@ class GrantsTests(unittest.TestCase):
             if kw['path']=='merge_requests':return dict(web_url='https://git/mr/1')
             return {}
         with patch.object(grants,'resource_exists',return_value=False),patch.object(grants,'file_content',return_value=ETL),patch.object(grants,'_gitlab_json_request',side_effect=request):
-            grants.publish(self.repo,'uuid',[dict(path='meta.yml',before=ETL,after=ETL+'#changed',target='dm.orders',action='grant',grantee='person')],'author','Request')
+            grants.publish({**self.repo,'target_branch':'main'},'uuid',[dict(path='meta.yml',before=ETL,after=ETL+'#changed',target='dm.orders',action='grant',grantee='person')],'author','Request')
         commit=next(c for c in calls if c['path']=='repository/commits')
-        self.assertEqual(commit['payload']['start_branch'],'master')
+        self.assertEqual(commit['payload']['start_branch'],'main')
         self.assertEqual(commit['payload']['actions'][0]['last_commit_id'],'c1')
         mr=next(c for c in calls if c['path']=='merge_requests' and c.get('method')=='POST')
-        self.assertEqual(mr['payload']['target_branch'],'master')
+        self.assertEqual(mr['payload']['target_branch'],'main')
 
 class GrantsOwnershipTests(unittest.TestCase):
-    def test_on_dbt_routes_mixed_entities_and_uses_master(self):
+    def test_on_dbt_routes_mixed_entities_and_uses_configured_branch(self):
         from test_dbt_metadata_layout import Git,registry
         from api.services.prototype_dbt_entities import DbtEntityLookup
         from api.services.prototype_review_dbt import dbt_registry_path
@@ -199,10 +200,10 @@ class GrantsOwnershipTests(unittest.TestCase):
                 conn.exec_driver_sql("INSERT INTO tech_etl.tables_meta VALUES('dm','orders',1),('dm','orders',2)")
                 conn.exec_driver_sql("INSERT INTO tech_etl.dbt_entities_meta VALUES('LEGACY',0),('MOVED',1)")
             git=Git({dbt_registry_path('dm','orders'):registry(entities=['MOVED'])})
-            git.branches={'master':git.branches['main']}
-            namespace=dict(__name__='api.main',engine=db,text=fixtures.text if hasattr(fixtures,'text') else __import__('sqlalchemy').text,
+            git.branches={'main':git.branches['main']}
+            namespace=dict(__name__='api.main',os=os,engine=db,text=fixtures.text if hasattr(fixtures,'text') else __import__('sqlalchemy').text,
                 TABLE_TABLES_META='tech_etl.tables_meta',TABLE_ENTITIES_META='tech_etl.entities_meta',DbtEntityLookup=DbtEntityLookup,
-                _parse_gitlab_project=lambda value:value,DBT_GITLAB_PROJECT='dbt',DBT_GITLAB_TOKEN='DBT-TOKEN',
+                _parse_gitlab_project=lambda value:value,DBT_GITLAB_PROJECT='dbt',DBT_GITLAB_TARGET_BRANCH='main',DBT_GITLAB_TOKEN='DBT-TOKEN',
                 GITLAB_PROJECT='etl',GITLAB_TOKEN='ETL-TOKEN',GITLAB_API_URL='https://git/api/v4',GITLAB_SSL_VERIFY=True,
                 _prototype_review_yaml_repo_path=lambda entity,schema,table:entity+'.yml',
                 _prototype_gitlab_file_content=Mock(return_value=ETL),source_load_entity_names=lambda value:value,yaml=yaml)
@@ -211,8 +212,8 @@ class GrantsOwnershipTests(unittest.TestCase):
                 context=helper('dm','orders')
                 self.assertEqual(set(context['repositories']),{'etl','dbt'})
                 self.assertEqual([f['path'] for f in context['files'] if f['kind']=='etl'],['LEGACY.yml'])
-                self.assertTrue(all(repo['target_branch']=='master' for repo in context['repositories'].values()))
-                self.assertEqual(namespace['_prototype_gitlab_file_content'].call_args.kwargs['ref'],'master')
+                self.assertTrue(all(repo['target_branch']=='main' for repo in context['repositories'].values()))
+                self.assertEqual(namespace['_prototype_gitlab_file_content'].call_args.kwargs['ref'],'main')
             with db.engine.begin() as conn:conn.exec_driver_sql("UPDATE tech_etl.dbt_entities_meta SET on_dbt=0")
             self.assertEqual(set(helper('dm','orders')['repositories']),{'etl'})
         finally:db.close()

@@ -1,0 +1,20 @@
+Обновить от корня проекта:
+api/main.py
+api/services/object_grants.py
+api/services/object_grants_repository.py
+src/components/ObjectGrantsPage.jsx
+scripts/object_access_debug.py
+
+ETL по умолчанию использует main. При желании явно задайте в .env:
+OBJECT_GRANTS_ETL_BRANCH=main
+
+dbt использует OBJECT_GRANTS_DBT_BRANCH, если задана,
+иначе существующую DBT_GITLAB_TARGET_BRANCH (обычно main).
+Чтение файлов, создание веток, MR и ссылки в задаче используют эти ветки.
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Повторите предпросмотр изменения прав: старый был рассчитан для master.
+Проверка dm.sb_wuc без изменения GitLab/БД:
+docker compose exec -T api python - < scripts/object_access_debug.py

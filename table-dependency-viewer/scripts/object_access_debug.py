@@ -22,7 +22,7 @@ def main():
         path=args.path or yaml_repo_path(args.entity,args.schema,args.table)
         print('GitLab API:',repo['api_url'])
         print('ETL-проект:',repo['project'])
-        print('Ветка: master')
+        print('Ветка:',repo['target_branch'])
         print('Путь:',path)
         print('Токен:', 'задан' if repo['token'] else 'не задан')
         if not repo['project'] or not repo['token']:

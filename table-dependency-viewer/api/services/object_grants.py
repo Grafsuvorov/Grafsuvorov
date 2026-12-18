@@ -90,7 +90,8 @@ def publish(repo, operation, files, author, reason):
     options={k:repo[k] for k in ('project','token','api_url','ssl_verify')}
     branch='access/select-'+operation
     exists=resource_exists(path='repository/branches/'+quote(branch,safe=''),**options)
-    ref=branch if exists else 'master'
+    target=repo['target_branch']
+    ref=branch if exists else target
     actions=[]
     for item in files:
         current=file_content(file_path=item['path'],ref=ref,**options)
@@ -102,16 +103,16 @@ def publish(repo, operation, files, author, reason):
         actions.append(dict(action='update',file_path=item['path'],content=item['after'],last_commit_id=meta['last_commit_id']))
     if actions:
         payload=dict(branch=branch,commit_message='SELECT: '+reason,actions=actions)
-        if not exists:payload['start_branch']='master'
+        if not exists:payload['start_branch']=target
         _gitlab_json_request(path='repository/commits',method='POST',payload=payload,**options)
     if not actions and not exists:
-        return dict(project=repo['project'],mr_url=None,branch=None,target_branch='master',status='unchanged')
-    opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':'master'},**options)
+        return dict(project=repo['project'],mr_url=None,branch=None,target_branch=target,status='unchanged')
+    opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':target},**options)
     mr=opened[0] if opened else _gitlab_json_request(path='merge_requests',method='POST',payload=dict(
-        source_branch=branch,target_branch='master',title=('SELECT: '+reason)[:250],
+        source_branch=branch,target_branch=target,title=('SELECT: '+reason)[:250],
         description='Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+item['action']+' SELECT · '+item['grantee'] for item in files),remove_source_branch=True),**options)
     if not mr.get('web_url'):raise ValueError('GitLab не подтвердил создание MR; повторите с тем же номером операции')
-    return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch='master')
+    return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch=target)
 
 
 def issue_description(user, plan, result):
@@ -123,7 +124,8 @@ def issue_description(user, plan, result):
     lines.extend(f"- `{target}` — {action.lower()} SELECT для `{plan['grantee']}`." for target in targets)
     lines.extend(['','## Причина',plan['reason'],'','## Merge requests'])
     for mr in result['merge_requests']:
-        lines.append(f"- [{mr['project']}]({mr['mr_url']}) → master" if mr.get('mr_url') else f"- {mr['project']}: изменения уже в master.")
+        target=mr.get('target_branch') or 'основная ветка'
+        lines.append(f"- [{mr['project']}]({mr['mr_url']}) → {target}" if mr.get('mr_url') else f"- {mr['project']}: изменения уже в {target}.")
     return '\n'.join(lines)
 
 

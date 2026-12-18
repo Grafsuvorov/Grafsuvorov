@@ -15278,19 +15278,19 @@ def _object_grants_context(schema, table):
             WHERE lower(t.table_schema)=lower(:schema) AND lower(t.table_name)=lower(:table)"""),dict(schema=schema,table=table)).mappings().all()]
     lookup=DbtEntityLookup(engine)
     dbt=dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
-        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch='master')
+        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch=os.getenv('OBJECT_GRANTS_DBT_BRANCH','').strip() or DBT_GITLAB_TARGET_BRANCH or 'main')
     etl=etl_repository(fallback_project=GITLAB_PROJECT,token=GITLAB_TOKEN,
         api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY))
     found=None
     if dbt['project'] and dbt['token'] and (not names or any(lookup(name) for name in names)):
-        repository=MetadataRepository(ref='master',**{k:dbt[k] for k in ('project','token','api_url','ssl_verify')})
+        repository=MetadataRepository(ref=dbt['target_branch'],**{k:dbt[k] for k in ('project','token','api_url','ssl_verify')})
         found=repository.find(schema,table)
         if found and not names:
             names=source_load_entity_names((found['registry'].get('relation') or {}).get('entity') or [])
     if not names:raise ValueError('Не найдены сущности объекта; заполните metadata в ETL/dbt')
     repositories,files={},[]
     if any(lookup(name) for name in names):
-        if not found:raise ValueError('Не найден dbt YAML в master для '+schema+'.'+table)
+        if not found:raise ValueError('Не найден dbt YAML в ветке '+dbt['target_branch']+' для '+schema+'.'+table)
         repositories['dbt']=dbt
         canonical={found['path']:found['content']}
         for path in repository.object_files(schema,table):

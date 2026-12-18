@@ -1,3 +1,8 @@
+Не найден ETL YAML в master: meta_info/database/greenplum/schema_name/tech_etl/etl_loads_entity/BI_SB_WUC/dm/sb_wuc/meta_data_file.yaml
+
+вот путь meta_info/database/greenplum/schema_name/tech_etl/etl_loads_entity/BI_SB_WUC/dm/sb_wuc и
+
+вот файл meta_data_file.yaml
 table_name: sb_wuc
 table_schema: dm
 table_id: 1334
@@ -69,40 +74,3 @@ grants:
 - grantee: viz_user
   privileges:
   - SELECT
-
-
-проект дбт 
-relation:
-  # наименование схемы
-  schema_name: dict_stg
-  # наименование таблицы
-  table_name: RAL_TTZR
-  tags: ["dict_stg", "TORO"]
-  # тип scd (scd1, scd2)
-  scd_type: scd1
-  unique_key: # список полей уникального ключа
-    - "CLIENT"
-    - "ZONERULE"
-  entity:
-    - TORO
-  distributed_by: '"RN"'
-  grants:
-    - grantee: 'bi'
-      privs: 'select'
-    - grantee: 'analyst'
-      privs: 'select'
-    - grantee: 'viz_superset_gp_prod'
-      privs: 'select'
-    - grantee: 'viz_superset_gp_dev'
-      privs: 'select'
-  source:
-    source_type: jdbc
-    source_server_alias: oracle_sap_erp_prod
-    source_filter: |-
-      "UTCSIGN" = '100'
-    source_schema_name: SAPSR3
-    source_table_name: TTZR
-dq:
-  - check_type: "duplicates"
-    detail_store_flag: true
-    detail_store_limit: null

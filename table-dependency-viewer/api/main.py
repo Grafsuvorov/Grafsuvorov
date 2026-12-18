@@ -15311,8 +15311,25 @@ def _object_grants_context(schema, table):
     return dict(repositories=repositories,files=files)
 
 
+def _object_grants_issue(user, plan, result):
+    from .services.object_grants import issue_description
+    deps=_prototype_issue_workflow_dependencies()
+    action='Выдать' if plan['action']=='grant' else 'Отозвать'
+    issue=create_ytrack_issue(
+        base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
+        token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
+        ssl_verify=deps.youtrack_ssl_verify,
+        summary=f"{action} SELECT для {plan['grantee']}",description=issue_description(user,plan,result),
+        default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
+        card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
+        assignee_field_name=deps.assignee_field_name,assignee_query=user.email,
+        assignee_fallback_query=deps.assignee_query,watcher_email=user.email,
+    )
+    return {**issue,'link':_build_ytrack_link(issue.get('issue_id'))}
+
+
 def _object_grants_service():
-    return GrantChanges(_support_prod_engine(),_object_grants_context)
+    return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

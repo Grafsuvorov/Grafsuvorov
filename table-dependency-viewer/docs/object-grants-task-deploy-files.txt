@@ -1,0 +1,12 @@
+Обновить файлы от корня проекта:
+api/main.py
+api/services/object_grants.py
+src/components/ObjectGrantsPage.jsx
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Новая миграция БД не требуется: задача хранится в result существующего журнала.
+Создаётся одна задача YouTrack с объектами, SELECT, получателем, причиной и MR.
+К релизу не привязывается. Параметры YouTrack — существующие YOUTRACK_* КХД.
+При uncertain/creating_issue сначала проверьте YouTrack по UUID операции.

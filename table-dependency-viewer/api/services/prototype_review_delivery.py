@@ -131,6 +131,11 @@ def publish_dbt_registry(
             content='relation:\n  schema_name: '+physical_schema+'\n  table_name: '+physical_table+'\n  entity:\n'+''.join('    - '+name+'\n' for name in names)
         else:
             content=build_registry_yaml({**item,'entity_names':names},source_target_fqn=spelling)
+        previous=repository.find(schema_name,table_name)
+        previous_relation=(previous['registry'].get('relation') or {}) if previous else {}
+        if 'grants' in previous_relation:
+            from .object_grants import replace_grants_block
+            content=replace_grants_block(content,'dbt',previous_relation['grants'])
         primary,registry_files=registry_layout(schema_name,table_name,names,content)
         for path,content in registry_files.items():
             if path in dbt_files and dbt_files[path]['target_fqn']!=target_fqn:raise ValueError('Коллизия путей разных объектов: '+path)

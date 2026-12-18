@@ -28,6 +28,7 @@ class SupportCatalogTests(unittest.TestCase):
 
     def test_catalog_exposes_exactly_allowlisted_fields(self):
         items=self.client.get('/api/support/tables',headers=self.headers).json()['items']
+        self.assertEqual(self.client.get('/api/support/tables',headers=self.headers).json()['environment'],'PROD')
         self.assertEqual({v['id'] for v in items},set(CATALOG))
         self.assertIn('unit_id',next(v for v in items if v['id']=='bi-roles')['fields'])
         self.assertEqual(self.get('tech_etl.anything').status_code,404)

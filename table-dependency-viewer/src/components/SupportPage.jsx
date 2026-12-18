@@ -7,10 +7,10 @@ const shown = (v) => v == null ? '—' : typeof v === 'boolean' ? (v ? 'Да' : 
 const fresh = (roles=false) => roles?({role:'',unit_id:'',rls_type:'',dt_created:new Date().toLocaleDateString('sv-SE'),source_system:'0'}):({ ad_user: '', role: '', role_descr: '', timestamp: new Date().toLocaleDateString('sv-SE'), is_deleted: false });
 const storageKey='tdv:support:pending';
 const restoreStorageKey='tdv:support:restore';
-function storedRestore(owner){try{const value=JSON.parse(sessionStorage.getItem(restoreStorageKey));return value?.owner===owner?value.plan:null;}catch{return null;}}
-function storeRestore(owner,plan){try{if(plan)sessionStorage.setItem(restoreStorageKey,JSON.stringify({owner,plan}));else sessionStorage.removeItem(restoreStorageKey);}catch{}}
+function storedRestore(owner){try{const value=JSON.parse(sessionStorage.getItem(restoreStorageKey));return value?.owner===owner&&value.environment==='PROD'?value.plan:null;}catch{return null;}}
+function storeRestore(owner,plan){try{if(plan)sessionStorage.setItem(restoreStorageKey,JSON.stringify({owner,plan,environment:'PROD'}));else sessionStorage.removeItem(restoreStorageKey);}catch{}}
 function store(value){try{if(value)sessionStorage.setItem(storageKey,JSON.stringify(value));else sessionStorage.removeItem(storageKey);}catch{}}
-function pending(owner) { try { const v=JSON.parse(sessionStorage.getItem(storageKey));return v?.owner===owner?{edit:v.edit,table:v.table||'bi-users'}:null; } catch{return null;} }
+function pending(owner) { try { const v=JSON.parse(sessionStorage.getItem(storageKey));return v?.owner===owner&&v.environment==='PROD'?{edit:v.edit,table:v.table||'bi-users'}:null; } catch{return null;} }
 export default function SupportPage({ userProfile }) {
   const [tables,setTables]=useState([]),[table,setTable]=useState(()=>pending(userProfile?.email)?.table||storedRestore(userProfile?.email)?.table_id||'bi-users');
   const [rows,setRows]=useState([]),[history,setHistory]=useState([]),[tab,setTab]=useState('rows');
@@ -48,7 +48,7 @@ export default function SupportPage({ userProfile }) {
   const changeRoles=(roles)=>{setEdit(v=>({...v,additional_roles:roles,operation_id:supportOperationId()}));setPreview(null);setConfirmation('');};
   const check=async()=>{setCheckAttempted(true);setError('');if(editIssues.length){editFields.current?.querySelector(`[name="${editIssues[0].field}"]`)?.focus();return;}setBusy(true);try{setPreview(await supportApi.preview(table,edit));}catch(e){setError(e.message);}finally{setBusy(false);}};
   const save=async()=>{setBusy(true);setError('');const body={...edit,confirmation};
-    store({owner:userProfile?.email,edit,table});
+    store({owner:userProfile?.email,edit,table,environment:'PROD'});
     try{const response=await supportApi.apply(table,body);setNotice(`Изменение сохранено${response.replayed?' ранее':''}. Операция: ${response.operation_id}`);store(null);setEdit(null);setPreview(null);setVersion(v=>v+1);}
     catch(e){setError(e.message+' При повторе сохраните этот номер операции: '+edit.operation_id);}finally{setBusy(false);}};
   const restoreBackup=async()=>{
@@ -59,7 +59,7 @@ export default function SupportPage({ userProfile }) {
     }catch(e){setError(e.message+' Номер операции восстановления: '+plan.operation_id);}finally{setBusy(false);}
   };
   return <div className="maintenance-page">
-    <header className="maintenance-heading"><div><div className="maintenance-eyebrow">ПОДДЕРЖКА · DEV GREENPLUM</div><h1>Работа со справочниками</h1><p>Выберите таблицу, проверьте изменение и подтвердите сохранение. Каждое изменение попадёт в журнал.</p></div><span className="maintenance-env">Только DEV</span></header>
+    <header className="maintenance-heading"><div><div className="maintenance-eyebrow">ПОДДЕРЖКА · PROD GREENPLUM</div><h1>Работа со справочниками</h1><p>Выберите таблицу, проверьте изменение и подтвердите сохранение. Каждое изменение попадёт в журнал.</p></div><span className="maintenance-env">PROD</span></header>
     <div className="maintenance-catalog">{tables.map(t=><button type="button" className={`maintenance-table-card ${table===t.id?'selected':''}`} disabled={busy} key={t.id} onClick={()=>{setTable(t.id);setEdit(null);setPreview(null);setOffset(0);setRows([]);setHistory([]);setBackup(null);setRestorePlan(null);setError('');setNotice('');}}><strong>{t.title}</strong><span>{t.name}</span><small>{t.description}</small></button>)}</div>
     <div className="maintenance-toolbar"><div className="maintenance-tabs"><button disabled={busy} className={tab==='rows'?'active':''} onClick={()=>setTab('rows')}>Записи</button><button disabled={busy} className={tab==='history'?'active':''} onClick={()=>setTab('history')}>История изменений</button><button disabled={busy} className={tab==='backup'?'active':''} onClick={()=>{setTab('backup');setEdit(null);setPreview(null);}}>Бэкап и восстановление</button></div><button className="btn btn-primary" disabled={busy||!config} onClick={()=>open()}>+ Добавить запись</button></div>
     {notice&&<p className="maintenance-success" role="status">{notice}</p>}{error&&<p className="page-error" role="alert">{error}</p>}
@@ -85,7 +85,7 @@ export default function SupportPage({ userProfile }) {
       </>:<>
         <h3>Проверьте перед сохранением{preview.row_count>1?` · записей: ${preview.row_count}`:''}</h3>{preview.row_count>1?<div className="maintenance-scroll"><table className="maintenance-table"><thead><tr>{Object.values(labels).map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{preview.rows.map(row=><tr key={row.role}>{Object.keys(labels).map(key=><td key={key}>{shown(row[key])}</td>)}</tr>)}</tbody></table></div>:<div className="maintenance-scroll"><table className="maintenance-table"><thead><tr><th>Поле</th><th>Было</th><th>Станет</th></tr></thead><tbody>{Object.entries(labels).map(([key,label])=><tr key={key} className={preview.before?.[key]!==preview.after[key]?'maintenance-changed':''}><th>{label}</th><td>{shown(preview.before?.[key])}</td><td>{shown(preview.after[key])}</td></tr>)}</tbody></table></div>}
         <label className="maintenance-confirm"><span>Для подтверждения введите <strong>{preview.after[fixed]}</strong></span><input value={confirmation} disabled={busy} onChange={e=>setConfirmation(e.target.value)} autoComplete="off"/></label>
-        <button className="btn btn-primary" disabled={busy||confirmation!==preview.after[fixed]} onClick={save}>{busy?'Сохраняем и записываем журнал…':'Подтвердить изменение в DEV'}</button>
+        <button className="btn btn-primary" disabled={busy||confirmation!==preview.after[fixed]} onClick={save}>{busy?'Сохраняем и записываем журнал…':'Подтвердить изменение в PROD'}</button>
       </>}
       <small className="muted">Операция: {edit.operation_id}. {edit.action==='insert'?`Записей к добавлению: ${1+(edit.additional_roles||[]).length}. Сохраним одной операцией.`:'Обновление затронет ровно одну запись.'}</small>
     </section>}

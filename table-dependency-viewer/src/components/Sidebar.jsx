@@ -49,7 +49,7 @@ export default function Sidebar({ currentPath, onChangeView, authEnabled, userPr
       ['/night-ops', 'Мониторинг', 'activity'], ['/slow-tables', 'Производительность', 'chart'], ['/table-sizes', 'Размеры таблиц', 'size'],
     ] },
     { label: 'Разработка', items: signedIn ? [
-      ['/admin/prototype-review', 'Prototype Review', 'code'], ['/key-changes', 'Изменить ключ', 'key'],
+      ['/admin/prototype-review', 'Prototype Review', 'code'], ['/key-changes', 'Изменить ключ', 'key'], ['/object-grants', 'Права SELECT', 'shield'],
       ['/admin/dev-meta', 'DEV Meta', 'database'], ...(engineer ? [['/admin/meta-workspace', 'Meta Workspace', 'layers']] : []),
       ['/admin/dev-copy', 'DEV Copy', 'copy'], ['/admin/engineering', 'Репорты', 'report'],
     ] : [] },

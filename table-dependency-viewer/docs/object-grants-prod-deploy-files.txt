@@ -1,0 +1,28 @@
+Файлы приложения от корня проекта:
+api/main.py
+api/routers/support.py
+api/routers/object_grants.py
+api/services/object_grants.py
+api/services/prototype_review_delivery.py
+api/services/support_tables.py
+api/services/support_catalog.py
+src/App.jsx
+src/api/maintenance.js
+src/components/Sidebar.jsx
+src/components/SupportPage.jsx
+src/components/ObjectGrantsPage.jsx
+
+Подготовка служебных таблиц в PROD DATABASE_URL от владельца БД:
+scripts/support_prod_setup.sql
+
+Рабочие таблицы rls должны существовать. Приложению нужны права на
+их чтение/изменение, бэкапы и аудит. Скрипт не переносит данные DEV.
+GitLab ETL и dbt должны иметь ветку master и разрешать создание ветки/MR.
+Настройки GitLab берутся из существующих GITLAB_* и DBT_GITLAB_*.
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Поддержка теперь пишет в PROD DATABASE_URL; проверки ключа остаются в DEV.
+Права SELECT меняются в YAML через MR. Фактический REVOKE по удалённому
+назначению должен выполнять релизный обработчик ETL/dbt.

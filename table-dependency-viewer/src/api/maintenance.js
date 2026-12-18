@@ -24,3 +24,11 @@ export function supportOperationId() {
   const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 }
+
+export const objectGrantsApi = {
+  objects: search => apiClient.get('/api/object-grants/objects',{params:{search}}),
+  roles: search => apiClient.get('/api/object-grants/roles',{params:{search}}),
+  preview: body => apiClient.post('/api/object-grants/preview',body),
+  apply: operation_id => apiClient.post('/api/object-grants/apply',{operation_id}),
+  status: id => apiClient.get(`/api/object-grants/requests/${encodeURIComponent(id)}`),
+};

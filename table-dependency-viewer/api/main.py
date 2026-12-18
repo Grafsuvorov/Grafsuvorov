@@ -15124,7 +15124,13 @@ def _support_dev_engine():
     return dev_engine
 
 
-app.include_router(build_support_router(get_current_user_from_request, _support_dev_engine))
+def _support_prod_engine():
+    if not DATABASE_URL:
+        raise HTTPException(503, "Для поддержки настройте DATABASE_URL (PROD)")
+    return engine
+
+
+app.include_router(build_support_router(get_current_user_from_request, _support_prod_engine))
 
 
 from .routers.key_changes import build_key_change_router
@@ -15252,3 +15258,61 @@ def _key_change_service():
 
 
 app.include_router(build_key_change_router(_require_authenticated,_key_change_service))
+
+
+from .routers.object_grants import build_grants_router
+from .services.object_grants import GrantChanges
+
+
+def _object_grants_context(schema, table):
+    from .services.dbt_metadata_layout import MetadataRepository
+    from .services.prototype_review import _normalize_bool
+    with engine.begin() as conn:
+        conn.execute(text("SET LOCAL statement_timeout='10s'"))
+        exists=conn.execute(text("""SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname=:schema AND c.relname=:table AND c.relkind IN ('r','p','v','m','f')"""),dict(schema=schema,table=table)).scalar()
+        if not exists:raise ValueError('Объект не найден в PROD: '+schema+'.'+table)
+        names=[row['entity_name'] for row in conn.execute(text(f"""SELECT DISTINCT e.entity_name FROM {TABLE_TABLES_META} t
+            JOIN {TABLE_ENTITIES_META} e ON e.entity_id=t.entity_id
+            WHERE lower(t.table_schema)=lower(:schema) AND lower(t.table_name)=lower(:table)"""),dict(schema=schema,table=table)).mappings().all()]
+    lookup=DbtEntityLookup(engine)
+    dbt=dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
+        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch='master')
+    etl=dict(project=_parse_gitlab_project(GITLAB_PROJECT),token=GITLAB_TOKEN,
+        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch='master')
+    found=None
+    if dbt['project'] and dbt['token'] and (not names or any(lookup(name) for name in names)):
+        repository=MetadataRepository(ref='master',**{k:dbt[k] for k in ('project','token','api_url','ssl_verify')})
+        found=repository.find(schema,table)
+        if found and not names:
+            names=source_load_entity_names((found['registry'].get('relation') or {}).get('entity') or [])
+    if not names:raise ValueError('Не найдены сущности объекта; заполните metadata в ETL/dbt')
+    repositories,files={},[]
+    if any(lookup(name) for name in names):
+        if not found:raise ValueError('Не найден dbt YAML в master для '+schema+'.'+table)
+        repositories['dbt']=dbt
+        canonical={found['path']:found['content']}
+        for path in repository.object_files(schema,table):
+            if path.endswith(('.yml','.yaml')):
+                resolved=repository.resolve(path,schema,table)
+                canonical[resolved['path']]=resolved['content']
+        files.extend(dict(repository='dbt',kind='dbt',path=path,before=content) for path,content in sorted(canonical.items()))
+    for name in names:
+        if lookup(name):continue
+        if not etl['project'] or not etl['token']:raise ValueError('Не настроен доступ к ETL GitLab')
+        path=_prototype_review_yaml_repo_path(name,schema,table)
+        content=_prototype_gitlab_file_content(file_path=path,ref='master',**{k:etl[k] for k in ('project','token','api_url','ssl_verify')})
+        if content is None:raise ValueError('Не найден ETL YAML в master: '+path)
+        data=yaml.safe_load(content) or {}
+        if str(data.get('table_schema') or '').casefold()!=schema.casefold() or str(data.get('table_name') or '').casefold()!=table.casefold():
+            raise ValueError('Объект в ETL YAML не совпадает с выбранной таблицей')
+        repositories['etl']=etl
+        files.append(dict(repository='etl',kind='etl',path=path,before=content))
+    return dict(repositories=repositories,files=files)
+
+
+def _object_grants_service():
+    return GrantChanges(_support_prod_engine(),_object_grants_context)
+
+
+app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

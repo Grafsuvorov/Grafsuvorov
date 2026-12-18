@@ -1,4 +1,4 @@
-"""Allowlisted DEV edits. Data and mandatory audit commit in the same transaction."""
+"""Allowlisted PROD edits. Data and mandatory audit commit in the same transaction."""
 import hashlib
 import json
 from sqlalchemy import text
@@ -161,7 +161,7 @@ def _preview(conn, action, before, after):
     same_key = before and all(before.get(k) == after.get(k) for k in ('ad_user', 'role'))
     if not same_key and _matching(conn, after):
         raise EditConflict('Такая пара пользователь/роль уже существует. Измените существующую запись')
-    return {'action': action, 'before': before, 'after': after, 'table': TABLE_NAME, 'environment': 'DEV'}
+    return {'action': action, 'before': before, 'after': after, 'table': TABLE_NAME, 'environment': 'PROD'}
 
 
 def _edit_rows(action, after, additional_roles):

@@ -1,0 +1,185 @@
+import ast
+import base64
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock,patch
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import yaml
+from api.services import object_grants as grants
+from api.routers.object_grants import build_grants_router
+import test_maintenance_features as fixtures
+
+ETL="""# keep header
+table_schema: dm
+table_name: orders
+key_attributes: [ID]
+grants:
+- grantee: bi
+  privileges: [SELECT, INSERT]
+- grantee: other
+  privileges: [UPDATE]
+start_date: '2024-12-22 00:30:00'
+"""
+DBT="""relation:
+  schema_name: dm
+  table_name: orders
+  tags: ['dm', 'DAILY']
+  grants:
+    - grantee: bi
+      privs: 'select'
+  source:
+    source_filter: |-
+      \"MANDT\" = '700'
+dq: []
+"""
+
+class GrantsTests(unittest.TestCase):
+    def setUp(self):
+        self.db=fixtures.DB()
+        with self.db.engine.begin() as conn:
+            conn.exec_driver_sql('CREATE TABLE pg_catalog.pg_roles(rolname TEXT)')
+            conn.exec_driver_sql("INSERT INTO pg_catalog.pg_roles VALUES('bi'),('person')")
+        self.repo=dict(project='etl',token='SECRET',api_url='https://git/api/v4',ssl_verify=True,target_branch='master')
+        self.context=Mock(return_value=dict(repositories={'etl':self.repo},files=[dict(repository='etl',kind='etl',path='meta.yml',before=ETL)]))
+        self.service=grants.GrantChanges(self.db,self.context)
+        self.user=SimpleNamespace(email='author@example.com')
+        self.objects=[dict(schema_name='dm',table_name='orders')]
+    def tearDown(self):self.db.close()
+    def preview(self):return self.service.preview(self.user,self.objects,'person','grant','Заявка на SELECT')
+
+    def test_exact_etl_and_dbt_formats_preserve_unrelated_fields_and_privileges(self):
+        for kind,source in [('etl',ETL),('dbt',DBT)]:
+            with self.subTest(kind=kind):
+                result=grants.change_grants(source,kind,'person','grant')
+                parsed=yaml.safe_load(result);target=parsed['relation'] if kind=='dbt' else parsed
+                entry=next(e for e in target['grants'] if e['grantee']=='person')
+                self.assertEqual(entry,{'grantee':'person',**({'privs':'select'} if kind=='dbt' else {'privileges':['SELECT']})})
+                revoked=grants.change_grants(source,kind,'bi','revoke')
+                parsed=yaml.safe_load(revoked);target=parsed['relation'] if kind=='dbt' else parsed
+                if kind=='etl':self.assertEqual(target['grants'][0]['privileges'],['INSERT'])
+                else:self.assertEqual(target['grants'],[])
+                self.assertIn("source_filter: |-",result) if kind=='dbt' else self.assertIn("start_date: '2024-12-22 00:30:00'",result)
+                self.assertEqual(grants.change_grants(source,kind,'bi','grant'),source)
+                self.assertEqual(grants.change_grants(source,kind,'absent','revoke'),source)
+    def test_missing_grants_and_inline_list_are_valid_without_touching_source(self):
+        for source in ('relation:\n  schema_name: dm\n  table_name: orders\ndq: []\n','relation:\n  schema_name: dm\n  grants: []\n  source: {source_type: jdbc}\ndq: []\n'):
+            result=grants.change_grants(source,'dbt','person','grant')
+            data=yaml.safe_load(result)
+            self.assertEqual(data['relation']['grants'],[dict(grantee='person',privs='select')])
+            self.assertEqual(data['dq'],[])
+    def test_preview_has_no_tokens_and_apply_is_idempotent(self):
+        preview=self.preview();self.assertIn('+',preview['files'][0]['diff'])
+        with self.db.connect() as conn:plan=conn.execute('SELECT plan FROM tech_etl.app_grant_change_request').scalar()
+        self.assertNotIn('SECRET',plan)
+        with patch.object(grants,'publish',return_value=dict(project='etl',mr_url='https://git/mr/1')) as publish:
+            result=self.service.apply(self.user,preview['operation_id'])
+            self.assertEqual(result,self.service.apply(self.user,preview['operation_id']))
+            publish.assert_called_once()
+        self.assertFalse(any(q.startswith(('GRANT','REVOKE')) for q in self.db.sql))
+    def test_mixed_projects_partial_retry_preserves_first_mr(self):
+        context=self.context.return_value
+        context['repositories']['dbt']={**self.repo,'project':'dbt'}
+        context['files'].append(dict(repository='dbt',kind='dbt',path='registry.yml',before=DBT))
+        operation=self.preview()['operation_id']
+        def publish(repo,*args):
+            if repo['project']=='etl':raise RuntimeError('network')
+            return dict(project='dbt',mr_url='https://git/dbt/1')
+        with patch.object(grants,'publish',side_effect=publish):
+            first=self.service.apply(self.user,operation)
+        self.assertEqual(len(first['merge_requests']),1)
+        with patch.object(grants,'publish',return_value=dict(project='etl',mr_url='https://git/etl/1')) as publish:
+            last=self.service.apply(self.user,operation)
+        publish.assert_called_once();self.assertEqual(len(last['merge_requests']),2)
+    def test_api_authentication_validation_and_owner_isolation(self):
+        app=FastAPI();app.include_router(build_grants_router(fixtures.user,lambda:self.service))
+        with TestClient(app) as client:
+            self.assertEqual(client.get('/api/object-grants/roles').status_code,401)
+            response=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=dict(objects=self.objects,grantee='person',action='DELETE',reason='Request'))
+            self.assertEqual(response.status_code,422)
+        operation=self.preview()['operation_id']
+        with self.assertRaises(ValueError):self.service.apply(SimpleNamespace(email='other'),operation)
+        with self.assertRaises(ValueError):self.service.preview(self.user,self.objects,'missing','grant','Request')
+    def test_stale_metadata_and_new_entity_paths_require_new_preview(self):
+        for new_file in (False,True):
+            operation=self.preview()['operation_id']
+            old=copy.deepcopy(self.context.return_value)
+            if new_file:self.context.return_value['files'].append(dict(repository='etl',kind='etl',path='second.yml',before=ETL))
+            else:self.context.return_value['files'][0]['before']=ETL+'#changed'
+            with patch.object(grants,'publish') as publish:
+                result=self.service.apply(self.user,operation)
+                self.assertEqual(result['state'],'invalid');publish.assert_not_called()
+            self.context.return_value=old
+
+    def test_publish_starts_and_targets_master_with_revision_guards(self):
+        calls=[]
+        def request(**kw):
+            calls.append(kw)
+            if kw['path'].startswith('repository/files/'):
+                return dict(last_commit_id='c1',content=base64.b64encode(ETL.encode()).decode())
+            if kw['path']=='merge_requests' and kw.get('method')!='POST':return []
+            if kw['path']=='merge_requests':return dict(web_url='https://git/mr/1')
+            return {}
+        with patch.object(grants,'resource_exists',return_value=False),patch.object(grants,'file_content',return_value=ETL),patch.object(grants,'_gitlab_json_request',side_effect=request):
+            grants.publish(self.repo,'uuid',[dict(path='meta.yml',before=ETL,after=ETL+'#changed',target='dm.orders',action='grant',grantee='person')],'author','Request')
+        commit=next(c for c in calls if c['path']=='repository/commits')
+        self.assertEqual(commit['payload']['start_branch'],'master')
+        self.assertEqual(commit['payload']['actions'][0]['last_commit_id'],'c1')
+        mr=next(c for c in calls if c['path']=='merge_requests' and c.get('method')=='POST')
+        self.assertEqual(mr['payload']['target_branch'],'master')
+
+class GrantsOwnershipTests(unittest.TestCase):
+    def test_on_dbt_routes_mixed_entities_and_uses_master(self):
+        from test_dbt_metadata_layout import Git,registry
+        from api.services.prototype_dbt_entities import DbtEntityLookup
+        from api.services.prototype_review_dbt import dbt_registry_path
+        db=fixtures.DB()
+        try:
+            with db.engine.begin() as conn:
+                conn.exec_driver_sql('CREATE TABLE tech_etl.tables_meta(table_schema TEXT,table_name TEXT,entity_id INT)')
+                conn.exec_driver_sql('CREATE TABLE tech_etl.entities_meta(entity_id INT,entity_name TEXT)')
+                conn.exec_driver_sql('CREATE TABLE tech_etl.dbt_entities_meta(entity_name TEXT,on_dbt BOOLEAN)')
+                conn.exec_driver_sql("INSERT INTO tech_etl.entities_meta VALUES(1,'LEGACY'),(2,'MOVED')")
+                conn.exec_driver_sql("INSERT INTO tech_etl.tables_meta VALUES('dm','orders',1),('dm','orders',2)")
+                conn.exec_driver_sql("INSERT INTO tech_etl.dbt_entities_meta VALUES('LEGACY',0),('MOVED',1)")
+            git=Git({dbt_registry_path('dm','orders'):registry(entities=['MOVED'])})
+            git.branches={'master':git.branches['main']}
+            namespace=dict(__name__='api.main',engine=db,text=fixtures.text if hasattr(fixtures,'text') else __import__('sqlalchemy').text,
+                TABLE_TABLES_META='tech_etl.tables_meta',TABLE_ENTITIES_META='tech_etl.entities_meta',DbtEntityLookup=DbtEntityLookup,
+                _parse_gitlab_project=lambda value:value,DBT_GITLAB_PROJECT='dbt',DBT_GITLAB_TOKEN='DBT-TOKEN',
+                GITLAB_PROJECT='etl',GITLAB_TOKEN='ETL-TOKEN',GITLAB_API_URL='https://git/api/v4',GITLAB_SSL_VERIFY=True,
+                _prototype_review_yaml_repo_path=lambda entity,schema,table:entity+'.yml',
+                _prototype_gitlab_file_content=Mock(return_value=ETL),source_load_entity_names=lambda value:value,yaml=yaml)
+            helper=fixtures.AccessAndContextTests().load_function('_object_grants_context',namespace)
+            with patch('api.services.dbt_metadata_layout.file_content',side_effect=git.content),patch('api.services.dbt_metadata_layout._gitlab_json_request',side_effect=git.request):
+                context=helper('dm','orders')
+                self.assertEqual(set(context['repositories']),{'etl','dbt'})
+                self.assertEqual([f['path'] for f in context['files'] if f['kind']=='etl'],['LEGACY.yml'])
+                self.assertTrue(all(repo['target_branch']=='master' for repo in context['repositories'].values()))
+                self.assertEqual(namespace['_prototype_gitlab_file_content'].call_args.kwargs['ref'],'master')
+            with db.engine.begin() as conn:conn.exec_driver_sql("UPDATE tech_etl.dbt_entities_meta SET on_dbt=0")
+            self.assertEqual(set(helper('dm','orders')['repositories']),{'etl'})
+        finally:db.close()
+
+    def test_prototype_review_preserves_existing_relation_grants(self):
+        from test_dbt_metadata_layout import Git,item,sql_file
+        from api.services.prototype_review_dbt import dbt_registry_path
+        path=dbt_registry_path('dm','orders')
+        source=DBT.replace("  tags: ['dm', 'DAILY']", "  entity: [DAILY]\n  tags: ['dm', 'DAILY']")
+        git=Git({path:source})
+        git.publish([item(entities='DAILY')],files=[sql_file()])
+        result=git.branches['feature/DWH-42']
+        target=dbt_registry_path('dm','orders','DAILY')
+        self.assertEqual(yaml.safe_load(result[target])['relation']['grants'],[dict(grantee='bi',privs='select')])
+
+class ProductionSupportTests(unittest.TestCase):
+    def test_support_engine_is_prod_and_key_checks_still_use_dev(self):
+        namespace=dict(DATABASE_URL='prod',engine=object(),DEV_DATABASE_URL='dev',dev_engine=object(),HTTPException=fixtures.HTTPException)
+        helper=fixtures.AccessAndContextTests()
+        self.assertIs(helper.load_function('_support_prod_engine',namespace)(),namespace['engine'])
+        self.assertIs(helper.load_function('_support_dev_engine',namespace)(),namespace['dev_engine'])
+        namespace['DATABASE_URL']=''
+        with self.assertRaises(fixtures.HTTPException):namespace['_support_prod_engine']()

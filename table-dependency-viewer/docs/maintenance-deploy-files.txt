@@ -33,3 +33,8 @@ api/services/dbt_metadata_layout.py
 
 api/services/support_catalog.py
 src/components/TaskParametersForm.jsx
+
+api/routers/object_grants.py
+api/services/object_grants.py
+src/components/ObjectGrantsPage.jsx
+scripts/support_prod_setup.sql

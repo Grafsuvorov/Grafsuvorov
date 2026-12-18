@@ -82,7 +82,7 @@ class Table:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
             for row in rows:
                 self.validate(conn, action, before, row)
-        return dict(action=action,before=before,after=after,table=self.name,environment='DEV',rows=rows,row_count=len(rows))
+        return dict(action=action,before=before,after=after,table=self.name,environment='PROD',rows=rows,row_count=len(rows))
 
     def take_backup(self, conn, operation, email):
         types = dict(ad_user='varchar(500)',role='varchar(500)' if self.users else 'varchar',role_descr='varchar(500)',

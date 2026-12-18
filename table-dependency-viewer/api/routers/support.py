@@ -75,13 +75,13 @@ def build_support_router(get_user, get_engine):
         except HTTPException:
             raise
         except Exception:
-            logging.getLogger('uvicorn.error').exception('[SUPPORT] DEV operation failed')
-            raise HTTPException(503, 'DEV временно недоступен или нет прав на таблицу, бэкап или журнал. Изменение не подтверждено; повторяйте с тем же номером операции') from None
+            logging.getLogger('uvicorn.error').exception('[SUPPORT] PROD operation failed')
+            raise HTTPException(503, 'PROD временно недоступен или нет прав на таблицу, бэкап или журнал. Изменение не подтверждено; повторяйте с тем же номером операции') from None
 
     @router.get('/tables')
     def tables(request: Request):
         authorized(request)
-        return {'environment': 'DEV', 'items': [
+        return {'environment': 'PROD', 'items': [
             {'id': key, **config, 'description': 'Заполнение и изменение записей',
              'actions': ['insert', 'update', 'restore']} for key, config in CATALOG.items()]}
 

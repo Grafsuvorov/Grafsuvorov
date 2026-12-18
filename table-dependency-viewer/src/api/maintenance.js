@@ -31,4 +31,5 @@ export const objectGrantsApi = {
   preview: body => apiClient.post('/api/object-grants/preview',body),
   apply: operation_id => apiClient.post('/api/object-grants/apply',{operation_id}),
   status: id => apiClient.get(`/api/object-grants/requests/${encodeURIComponent(id)}`),
+  reconcile: (operation_id,confirm_not_created=false) => apiClient.post('/api/object-grants/reconcile',{operation_id,confirm_not_created}),
 };

@@ -3,7 +3,7 @@ import {objectGrantsApi as api} from '../api/maintenance.js';
 import SuggestionInput from './ui/SuggestionInput.jsx';
 import '../style/maintenance.css';
 import {pendingOperation,rememberOperation,forgetOperation,operationRecovery} from '../utils/objectAccessSession.js';
-const statusLabels={ready:'Можно продолжить',partial:'Публикация не завершена',uncertain:'Создание задачи не подтверждено',processing:'Выполняется',creating_issue:'Создаётся задача',links_pending:'Нужно обновить ссылки',task_pending:'Нужно создать задачу',invalid:'Нужен новый предпросмотр',unknown:'Статус пока неизвестен'};
+const statusLabels={ready:'Можно продолжить',partial:'Публикация не завершена',uncertain:'Создание задачи не подтверждено',processing:'Выполняется',creating_issue:'Создаётся задача',links_pending:'Нужно обновить ссылки',task_pending:'Нужно создать задачу',invalid:'Нужен новый предпросмотр',unknown:'Статус пока неизвестен',issue_rejected:'YouTrack отклонил создание задачи'};
 function OperationLinks({result}){
   return <>{result?.issue?.issue_id&&<p><a href={result.issue.link} target="_blank" rel="noreferrer">{result.issue.issue_id}</a></p>}{result?.merge_requests?.map(mr=><p key={mr.project}>{mr.mr_url?<a href={mr.mr_url} target="_blank" rel="noreferrer">{mr.project} → {mr.target_branch||'основная ветка'}</a>:<span>{mr.project}: изменения уже в {mr.target_branch||'основной ветке'}</span>}</p>)}{result?.error&&<p className="page-error">{result.error}</p>}{result?.issue_update_error&&<p className="page-error">{result.issue_update_error}</p>}</>;
 }
@@ -11,6 +11,7 @@ export default function ObjectGrantsPage({userProfile}){
   const [objects,setObjects]=useState([]),[search,setSearch]=useState(''),[suggestions,setSuggestions]=useState([]);
   const [grantee,setGrantee]=useState(''),[roles,setRoles]=useState([]),[action,setAction]=useState('grant'),[reason,setReason]=useState('');
   const [preview,setPreview]=useState(null),[result,setResult]=useState(null),[state,setState]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [confirmedAbsent,setConfirmedAbsent]=useState(false);
   const [recovery,setRecovery]=useState(null),[checkingStatus,setCheckingStatus]=useState(false);
   const owner=useRef(userProfile?.email);owner.current=userProfile?.email;
   const invalidate=()=>{setPreview(null);setResult(null);setState('');setError('');};
@@ -30,6 +31,11 @@ export default function ObjectGrantsPage({userProfile}){
   const add=()=>{const object=suggestions.find(item=>`${item.schema_name}.${item.table_name}`===search);if(!object){setError('Выберите таблицу или представление из списка PROD');return;}
     if(!objects.some(item=>item.schema_name===object.schema_name&&item.table_name===object.table_name))setObjects([...objects,object]);setSearch('');invalidate();};
   const check=async()=>{setBusy(true);setError('');try{const value=await api.preview({objects,grantee,action,reason});setPreview(value);setState('previewed');}catch(err){setError(err.message);}finally{setBusy(false);}};
+  const reconcile=async(confirm=false)=>{
+    setBusy(true);setError('');
+    try{const status=await api.reconcile(recovery.operation_id,confirm);setRecovery(operationRecovery(status,true));setConfirmedAbsent(false);}
+    catch(err){setError(err.message);}finally{setBusy(false);}
+  };
   const runOperation=async(operation_id,recovering=false)=>{
     if(!operation_id)return;
     setBusy(true);setError('');rememberOperation(sessionStorage,userProfile?.email,operation_id);
@@ -50,7 +56,7 @@ export default function ObjectGrantsPage({userProfile}){
   };
   return <div className="maintenance-page"><header className="maintenance-heading"><div><div className="maintenance-eyebrow">ПРАВА ОБЪЕКТОВ · КХД</div><h1>Доступ к данным</h1><p>Выберите объекты и получателя доступа. Приложение создаст задачу с описанием прав и ссылками на MR в основные ветки проектов ETL/dbt.</p></div><span className="maintenance-env">Через MR</span></header>
     {error&&<p className="page-error" role="alert">{error}</p>}
-    {recovery&&<section className="cc-surface"><h2>Незавершённая операция</h2><p>Номер: <code>{recovery.operation_id}</code> · Статус: {statusLabels[recovery.state]||'Проверяем'}</p><OperationLinks result={recovery.result}/><div className="maintenance-row-actions">{['ready','partial','task_pending','links_pending'].includes(recovery.state)&&<button className="btn btn-primary" disabled={busy||checkingStatus} onClick={()=>runOperation(recovery.operation_id,true)}>Продолжить эту операцию</button>}<button className="btn btn-ghost" disabled={busy||checkingStatus} onClick={()=>refreshRecovery(recovery.operation_id)}>{checkingStatus?'Проверяем…':'Обновить статус'}</button></div></section>}
+    {recovery&&<section className="cc-surface"><h2>Незавершённая операция</h2><p>Номер: <code>{recovery.operation_id}</code> · Статус: {statusLabels[recovery.state]||'Проверяем'}</p><OperationLinks result={recovery.result}/>{recovery.state==='uncertain'&&<><button type="button" className="btn btn-ghost" disabled={busy||checkingStatus} onClick={()=>reconcile(false)}>{busy?'Проверяем YouTrack…':'Найти задачу в YouTrack'}</button>{recovery.result?.reconciliation?.outcome==='not_found'&&<div><label className="maintenance-confirm"><span><input type="checkbox" checked={confirmedAbsent} disabled={busy} onChange={e=>setConfirmedAbsent(e.target.checked)}/> Проверил YouTrack: задача по этой операции не создана</span></label><button type="button" className="btn btn-ghost" disabled={busy||!confirmedAbsent} onClick={()=>reconcile(true)}>Разрешить повтор создания</button></div>}</>}<div className="maintenance-row-actions">{['ready','partial','task_pending','links_pending','issue_rejected'].includes(recovery.state)&&<button className="btn btn-primary" disabled={busy||checkingStatus} onClick={()=>runOperation(recovery.operation_id,true)}>Продолжить эту операцию</button>}<button className="btn btn-ghost" disabled={busy||checkingStatus} onClick={()=>refreshRecovery(recovery.operation_id)}>{checkingStatus?'Проверяем…':'Обновить статус'}</button></div></section>}
 
     <section className="cc-surface"><fieldset className="maintenance-fields" disabled={busy}>
       <label className="maintenance-wide"><span>Для каких объектов изменить права</span><div className="maintenance-row-actions"><SuggestionInput aria-label="Объект PROD" disabled={busy} value={search} options={suggestions.map(item=>`${item.schema_name}.${item.table_name}`)} onValueChange={setSearch} placeholder="Начните вводить schema.table"/><button type="button" className="btn btn-ghost" disabled={!search||objects.length>=30} onClick={add}>Выбрать для изменения прав</button></div></label>

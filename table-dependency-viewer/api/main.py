@@ -15334,8 +15334,19 @@ def _object_grants_update_issue(user, plan, result):
         issue_id=result['issue']['issue_id'],description=issue_description(user,plan,result))
 
 
+def _object_grants_find_issue(user, operation):
+    from .services.object_access_recovery import find_issue_by_operation
+    from .services.prototype_review import _resolve_ytrack_project_id
+    project_id=_resolve_ytrack_project_id(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,
+        project_id=YOUTRACK_PROJECT_ID,project=YOUTRACK_PROJECT,ssl_verify=YOUTRACK_SSL_VERIFY)
+    found=find_issue_by_operation(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,ssl_verify=YOUTRACK_SSL_VERIFY,
+        project_id=project_id,operation_id=operation)
+    return {**found,'link':_build_ytrack_link(found['issue_id'])} if found else None
+
+
 def _object_grants_service():
-    return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,_object_grants_update_issue)
+    return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,
+        _object_grants_update_issue,_object_grants_find_issue)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

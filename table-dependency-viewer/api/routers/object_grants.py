@@ -2,7 +2,7 @@ import logging
 from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Query
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,StrictBool
 
 class ObjectRef(BaseModel):
     schema_name:str=Field(min_length=1,max_length=128)
@@ -17,6 +17,9 @@ class Preview(BaseModel):
 class Apply(BaseModel):
     operation_id:UUID
     class Config:extra='forbid'
+
+class Reconcile(Apply):
+    confirm_not_created:StrictBool=False
 
 def build_grants_router(get_user,get_service):
     router=APIRouter(prefix='/api/object-grants',tags=['object-grants'])
@@ -41,6 +44,10 @@ def build_grants_router(get_user,get_service):
     @router.post('/apply')
     def apply(payload:Apply,request:Request):
         user=get_user(request);return run(lambda:get_service().apply(user,str(payload.operation_id)))
+    @router.post('/reconcile')
+    def reconcile(payload:Reconcile,request:Request):
+        user=get_user(request)
+        return run(lambda:get_service().reconcile(user,str(payload.operation_id),payload.confirm_not_created))
     @router.get('/requests/{operation_id}')
     def status(operation_id:UUID,request:Request):
         user=get_user(request);return run(lambda:get_service().status(user,str(operation_id)))

@@ -1,0 +1,23 @@
+Обновить от корня проекта:
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+api/services/prototype_review.py
+api/services/youtrack_issue_errors.py
+api/services/object_access_recovery.py
+src/api/maintenance.js
+src/components/ObjectGrantsPage.jsx
+
+Новые Python-модули обязательны. Миграция таблиц не требуется.
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Для уже заблокированного UUID:
+1. «Найти задачу в YouTrack».
+2. Найденная задача привяжется к той же операции; нажмите «Продолжить эту операцию».
+3. Если поиск ничего не нашёл, проверьте YouTrack вручную перед явным
+   подтверждением отсутствия задачи и разрешением повторного создания.
+4. При новом явном отказе YouTrack будет показано исходное сообщение.
+
+Для старого сбоя исходная ошибка сохранилась только в логах:
+docker compose logs --since=24h api | grep -A 25 'task creation uncertain operation=e766f098-1a1f-4b1f-a2f0-a6e04032f3a0'

@@ -14,6 +14,7 @@ from urllib import request as urlrequest
 from urllib import error as urlerror
 
 from sqlalchemy import create_engine, text
+from .youtrack_issue_errors import IssueCreationRejected
 
 from .entity_dev_meta import (
     _extract_schema_table_refs,
@@ -1525,174 +1526,178 @@ def create_ytrack_issue(
     custom_fields_project_id: str = "",
     watcher_email: str = "",
 ) -> dict[str, Any]:
-    if not token or not queue:
-        return {"status": "not_configured", "issue_id": None, "url": None}
-    resolved_project_id = _resolve_ytrack_project_id(
-        base_url=base_url,
-        token=token,
-        project_id=project_id,
-        project=project,
-        ssl_verify=ssl_verify,
-    )
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    payload = {
-        "project": {"id": resolved_project_id},
-        "queue": queue,
-        "summary": summary,
-        "description": description,
-        "type": issue_type or "task",
-    }
-    if custom_fields_override is not None:
-        if not custom_fields_project_id or str(resolved_project_id) != str(custom_fields_project_id):
-            raise ValueError("Проверенная схема полей YouTrack не соответствует проекту; создание остановлено")
-        project_custom_fields = list(custom_fields_override)
-        logging.getLogger("uvicorn.error").info("[YTRACK FIELDS] project=%s source=verified_ohd count=%s",
-                                               resolved_project_id, len(project_custom_fields))
-    else:
-        try:
-            project_custom_fields = _get_ytrack_project_custom_fields(
-                base_url=base_url, token=token, project_id=resolved_project_id, ssl_verify=ssl_verify,
-            )
-        except ValueError:
-            if not reference_issue:
-                raise
-            project_custom_fields = []
-    known_names = {str((item.get("field") or {}).get("name") or "").strip().casefold()
-                   for item in project_custom_fields}
-    if custom_fields_override is None and reference_issue and (not project_custom_fields or any(name.casefold() not in known_names for name in required_custom_fields)):
-        reference_fields = _get_ytrack_reference_custom_fields(
-            base_url=base_url, token=token, project_id=resolved_project_id,
-            issue_id=reference_issue, ssl_verify=ssl_verify,
-        )
-        project_custom_fields = list({item["id"]: item for item in [*project_custom_fields, *reference_fields]}.values())
-    custom_fields_payload: list[dict[str, Any]] = []
-
-    estimate_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=estimate_field_name,
-        fallback_contains="оценк",
-    )
-    if estimate_field:
-        custom_fields_payload.append(
-            _build_ytrack_estimate_payload(
-                estimate_field=estimate_field,
-                default_estimate_minutes=default_estimate_minutes,
-            )
-        )
-        logging.getLogger("uvicorn.error").info(
-            "[YTRACK ESTIMATE] project=%s field=%s id=%s type=%s value=%s",
-            resolved_project_id, estimate_field.get("name"), estimate_field.get("id"),
-            custom_fields_payload[-1].get("$type"), custom_fields_payload[-1].get("value"),
-        )
-    else:
-        logging.getLogger("uvicorn.error").warning(
-            "[YTRACK ESTIMATE] project=%s configured_field=%s not found among %s fields",
-            resolved_project_id, estimate_field_name, len(project_custom_fields),
-        )
-
-    card_type_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=card_type_field_name,
-    )
-    if card_type_field and str(card_type_value or "").strip():
-        custom_fields_payload.append(
-            _build_ytrack_named_value_payload(
-                field_item=card_type_field,
-                raw_value=str(card_type_value).strip(),
-            )
-        )
-
-    assignee_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=assignee_field_name,
-    )
-    if assignee_field and str(assignee_query or "").strip():
-        user_value = _resolve_ytrack_user_value(
+    try:
+        if not token or not queue:
+            return {"status": "not_configured", "issue_id": None, "url": None}
+        resolved_project_id = _resolve_ytrack_project_id(
             base_url=base_url,
             token=token,
+            project_id=project_id,
+            project=project,
             ssl_verify=ssl_verify,
-            user_query=str(assignee_query).strip(),
         )
-        fallback_query = str(assignee_fallback_query or "").strip()
-        if not user_value and fallback_query and fallback_query.lower() != str(assignee_query).strip().lower():
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        payload = {
+            "project": {"id": resolved_project_id},
+            "queue": queue,
+            "summary": summary,
+            "description": description,
+            "type": issue_type or "task",
+        }
+        if custom_fields_override is not None:
+            if not custom_fields_project_id or str(resolved_project_id) != str(custom_fields_project_id):
+                raise ValueError("Проверенная схема полей YouTrack не соответствует проекту; создание остановлено")
+            project_custom_fields = list(custom_fields_override)
+            logging.getLogger("uvicorn.error").info("[YTRACK FIELDS] project=%s source=verified_ohd count=%s",
+                                                   resolved_project_id, len(project_custom_fields))
+        else:
+            try:
+                project_custom_fields = _get_ytrack_project_custom_fields(
+                    base_url=base_url, token=token, project_id=resolved_project_id, ssl_verify=ssl_verify,
+                )
+            except ValueError:
+                if not reference_issue:
+                    raise
+                project_custom_fields = []
+        known_names = {str((item.get("field") or {}).get("name") or "").strip().casefold()
+                       for item in project_custom_fields}
+        if custom_fields_override is None and reference_issue and (not project_custom_fields or any(name.casefold() not in known_names for name in required_custom_fields)):
+            reference_fields = _get_ytrack_reference_custom_fields(
+                base_url=base_url, token=token, project_id=resolved_project_id,
+                issue_id=reference_issue, ssl_verify=ssl_verify,
+            )
+            project_custom_fields = list({item["id"]: item for item in [*project_custom_fields, *reference_fields]}.values())
+        custom_fields_payload: list[dict[str, Any]] = []
+
+        estimate_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=estimate_field_name,
+            fallback_contains="оценк",
+        )
+        if estimate_field:
+            custom_fields_payload.append(
+                _build_ytrack_estimate_payload(
+                    estimate_field=estimate_field,
+                    default_estimate_minutes=default_estimate_minutes,
+                )
+            )
+            logging.getLogger("uvicorn.error").info(
+                "[YTRACK ESTIMATE] project=%s field=%s id=%s type=%s value=%s",
+                resolved_project_id, estimate_field.get("name"), estimate_field.get("id"),
+                custom_fields_payload[-1].get("$type"), custom_fields_payload[-1].get("value"),
+            )
+        else:
+            logging.getLogger("uvicorn.error").warning(
+                "[YTRACK ESTIMATE] project=%s configured_field=%s not found among %s fields",
+                resolved_project_id, estimate_field_name, len(project_custom_fields),
+            )
+
+        card_type_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=card_type_field_name,
+        )
+        if card_type_field and str(card_type_value or "").strip():
+            custom_fields_payload.append(
+                _build_ytrack_named_value_payload(
+                    field_item=card_type_field,
+                    raw_value=str(card_type_value).strip(),
+                )
+            )
+
+        assignee_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=assignee_field_name,
+        )
+        if assignee_field and str(assignee_query or "").strip():
             user_value = _resolve_ytrack_user_value(
                 base_url=base_url,
                 token=token,
                 ssl_verify=ssl_verify,
-                user_query=fallback_query,
+                user_query=str(assignee_query).strip(),
             )
-        if user_value:
+            fallback_query = str(assignee_fallback_query or "").strip()
+            if not user_value and fallback_query and fallback_query.lower() != str(assignee_query).strip().lower():
+                user_value = _resolve_ytrack_user_value(
+                    base_url=base_url,
+                    token=token,
+                    ssl_verify=ssl_verify,
+                    user_query=fallback_query,
+                )
+            if user_value:
+                custom_fields_payload.append(
+                    _build_ytrack_user_payload(
+                        field_item=assignee_field,
+                        user_value=user_value,
+                    )
+                )
+
+        release_date_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=release_date_field_name,
+            fallback_contains="дата релиз",
+        )
+        if release_date_field and str(release_date or "").strip():
             custom_fields_payload.append(
-                _build_ytrack_user_payload(
-                    field_item=assignee_field,
-                    user_value=user_value,
+                _build_ytrack_value_payload(
+                    field_item=release_date_field,
+                    raw_value=str(release_date).strip(),
                 )
             )
 
-    release_date_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=release_date_field_name,
-        fallback_contains="дата релиз",
-    )
-    if release_date_field and str(release_date or "").strip():
-        custom_fields_payload.append(
-            _build_ytrack_value_payload(
-                field_item=release_date_field,
-                raw_value=str(release_date).strip(),
-            )
+        direction_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=direction_field_name,
+            fallback_contains="дашборд кхд",
         )
-
-    direction_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=direction_field_name,
-        fallback_contains="дашборд кхд",
-    )
-    if direction_field and str(direction or "").strip():
-        custom_fields_payload.append(
-            _build_ytrack_value_payload(
-                field_item=direction_field,
-                raw_value=str(direction).strip(),
+        if direction_field and str(direction or "").strip():
+            custom_fields_payload.append(
+                _build_ytrack_value_payload(
+                    field_item=direction_field,
+                    raw_value=str(direction).strip(),
+                )
             )
-        )
 
-    business_key_changed_field = _resolve_ytrack_custom_field(
-        items=project_custom_fields,
-        field_name=business_key_changed_field_name,
-        fallback_contains="бизнес-ключ",
-    )
-    if business_key_changed_field and business_key_changed is not None:
-        custom_fields_payload.append(
-            _build_ytrack_value_payload(
-                field_item=business_key_changed_field,
-                raw_value="Да" if business_key_changed else "Нет",
+        business_key_changed_field = _resolve_ytrack_custom_field(
+            items=project_custom_fields,
+            field_name=business_key_changed_field_name,
+            fallback_contains="бизнес-ключ",
+        )
+        if business_key_changed_field and business_key_changed is not None:
+            custom_fields_payload.append(
+                _build_ytrack_value_payload(
+                    field_item=business_key_changed_field,
+                    raw_value="Да" if business_key_changed else "Нет",
+                )
             )
-        )
 
-    if custom_fields_override is not None:
-        field_order = {item["id"]: index for index, item in enumerate(custom_fields_override)}
-        custom_fields_payload.sort(key=lambda field: field_order.get(field.get("id"), len(field_order)))
-    if custom_fields_payload:
-        payload["customFields"] = custom_fields_payload
-    sent_names = {str(field.get("name") or "").strip().casefold() for field in custom_fields_payload
-                  if field.get("value") is not None and field.get("value") != ""}
-    missing = [name for name in required_custom_fields if name.casefold() not in sent_names]
-    if missing:
         if custom_fields_override is not None:
+            field_order = {item["id"]: index for index, item in enumerate(custom_fields_override)}
+            custom_fields_payload.sort(key=lambda field: field_order.get(field.get("id"), len(field_order)))
+        if custom_fields_payload:
+            payload["customFields"] = custom_fields_payload
+        sent_names = {str(field.get("name") or "").strip().casefold() for field in custom_fields_payload
+                      if field.get("value") is not None and field.get("value") != ""}
+        missing = [name for name in required_custom_fields if name.casefold() not in sent_names]
+        if missing:
+            if custom_fields_override is not None:
+                raise ValueError(
+                    f"Задача не отправлена в YouTrack: не заполнены обязательные поля: {', '.join(missing)}. "
+                    f"Проект: {resolved_project_id}; используется проверенная схема ОХД. "
+                    "Проверьте значения полей в форме и настройки обязательной оценки."
+                )
             raise ValueError(
                 f"Задача не отправлена в YouTrack: не заполнены обязательные поля: {', '.join(missing)}. "
-                f"Проект: {resolved_project_id}; используется проверенная схема ОХД. "
-                "Проверьте значения полей в форме и настройки обязательной оценки."
+                f"Проект: {resolved_project_id}; задача-образец: {reference_issue or 'не задана'}. "
+                "Проверьте OHD_YOUTRACK_REFERENCE_ISSUE=SDS-543 в окружении контейнера API, "
+                "доступ токена к образцу и заполнение направления в форме."
             )
-        raise ValueError(
-            f"Задача не отправлена в YouTrack: не заполнены обязательные поля: {', '.join(missing)}. "
-            f"Проект: {resolved_project_id}; задача-образец: {reference_issue or 'не задана'}. "
-            "Проверьте OHD_YOUTRACK_REFERENCE_ISSUE=SDS-543 в окружении контейнера API, "
-            "доступ токена к образцу и заполнение направления в форме."
-        )
+    except Exception as exc:
+        message=str(exc).replace(token, '***') if token else str(exc)
+        raise IssueCreationRejected('Задача не отправлена в YouTrack: '+message) from None
     req = urlrequest.Request(
         f"{base_url.rstrip('/')}/api/issues?fields=id,idReadable,key,summary",
         data=json.dumps(payload).encode("utf-8"),
@@ -1721,7 +1726,10 @@ def create_ytrack_issue(
         exc.close()
         if token:
             body = body.replace(token, "***")
-        raise ValueError(f"YTrack вернул {code}: {body}. Диагностика запроса: {diagnostic}") from None
+        message=f"YTrack вернул {code}: {body}. Диагностика запроса: {diagnostic}"
+        if code in {400,401,403,404,405,413,415,422}:
+            raise IssueCreationRejected(message,http_status=code) from None
+        raise ValueError(message) from None
     except Exception as exc:
         raise ValueError(f"Не удалось создать задачу в YTrack: {exc}") from exc
     issue_id = data.get("idReadable") or data.get("key") or data.get("id")

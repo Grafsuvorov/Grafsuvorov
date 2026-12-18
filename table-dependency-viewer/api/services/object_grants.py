@@ -5,6 +5,8 @@ import difflib
 import hashlib
 import logging
 import re
+from datetime import datetime,timezone
+from .youtrack_issue_errors import IssueCreationRejected
 import json
 from uuid import uuid4
 from urllib.parse import quote
@@ -164,8 +166,8 @@ def update_issue_description(*, base_url, token, ssl_verify, issue_id, descripti
 
 
 class GrantChanges:
-    def __init__(self, engine, context, create_issue=None, update_issue=None):
-        self.engine,self.context,self.create_issue,self.update_issue=engine,context,create_issue,update_issue
+    def __init__(self, engine, context, create_issue=None, update_issue=None, find_issue=None):
+        self.engine,self.context,self.create_issue,self.update_issue,self.find_issue=engine,context,create_issue,update_issue,find_issue
     def objects(self, search):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
@@ -217,6 +219,35 @@ class GrantChanges:
         return dict(operation_id=operation,state=row['state'],result=result,
                     task_pending=bool(self.create_issue and row['state']=='done' and not (result or {}).get('issue')),
                     links_pending=bool(self.update_issue and row['state']=='done' and (result or {}).get('issue_update_error')))
+    def reconcile(self, user, operation, confirm_not_created=False):
+        with self.engine.connect() as conn:
+            row=conn.execute(text('SELECT actor,state,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
+        if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
+        if row['state']!='uncertain':return self.status(user,operation)
+        if not self.find_issue:raise ValueError('Поиск задач YouTrack не настроен')
+        found=self.find_issue(user,operation)
+        with self.engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout='3s'"))
+            conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
+            current=conn.execute(text('SELECT actor,state,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
+            if current['actor']!=user.email:raise ValueError('Операция другого пользователя')
+            result=json.loads(current['result']) if current['result'] else {'operation_id':operation,'merge_requests':[]}
+            state=current['state']
+            if state=='uncertain':
+                audit=dict(checked_by=user.email,checked_at=datetime.now(timezone.utc).isoformat())
+                if found:
+                    result['issue']=found;state='partial';result.pop('error',None)
+                    result['reconciliation']={**audit,'outcome':'found'}
+                elif confirm_not_created:
+                    state='issue_rejected';result.pop('error',None)
+                    result['reconciliation']={**audit,'outcome':'confirmed_not_created'}
+                else:
+                    result['reconciliation']={**audit,'outcome':'not_found'}
+                    result['error']='Поиск не нашёл задачу с этим номером операции. Проверьте YouTrack перед разрешением повторного создания'
+                result['state']=state
+                conn.execute(text('UPDATE tech_etl.app_grant_change_request SET state=:state,result=:result WHERE id=:id'),dict(state=state,result=encode(result),id=operation))
+        return dict(operation_id=operation,state=state,result=result)
+
     def apply(self, user, operation):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL lock_timeout='3s'"))
@@ -227,7 +258,7 @@ class GrantChanges:
             resume_only=bool(row['state']=='done' and ((self.create_issue and not previous.get('issue'))
                 or (self.update_issue and previous.get('issue_update_error'))))
             if row['state']=='done' and not resume_only:return previous
-            if not resume_only and row['state'] not in {'previewed','partial'}:
+            if not resume_only and row['state'] not in {'previewed','partial','issue_rejected'}:
                 raise ValueError('Операция выполняется; проверьте её статус и задачу YouTrack')
             if row['state']=='previewed' and row['expired']:raise ValueError('Предпросмотр устарел; выполните его заново')
             plan=json.loads(row['plan']);result=previous or dict(operation_id=operation,merge_requests=[])
@@ -250,8 +281,16 @@ class GrantChanges:
                 self.save(operation,'creating_issue',result)
                 try:
                     issue=self.create_issue(user,plan,result)
+                    if issue.get('status')=='not_configured':
+                        raise IssueCreationRejected('YouTrack не настроен; задача не отправлена')
                     if not re.fullmatch(r'[A-Z][A-Z0-9_]*-\d+',str(issue.get('issue_id') or '').upper()):
                         raise ValueError('YouTrack не подтвердил создание задачи')
+                except IssueCreationRejected as exc:
+                    result['state']='issue_rejected'
+                    result['error']=str(exc)
+                    result['issue_attempt']={'outcome':'rejected','http_status':exc.http_status}
+                    self.save(operation,'issue_rejected',result)
+                    return result
                 except Exception:
                     logging.getLogger('uvicorn.error').exception('[GRANTS] task creation uncertain operation=%s',operation)
                     result['state']='uncertain'

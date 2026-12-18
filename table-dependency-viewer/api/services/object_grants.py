@@ -4,6 +4,7 @@ import copy
 import difflib
 import hashlib
 import logging
+import re
 import json
 from uuid import uuid4
 from urllib.parse import quote
@@ -86,9 +87,12 @@ def replace_grants_block(content, kind, result):
     return prefix+('' if not prefix or prefix.endswith('\n') else '\n')+block+content[position:]
 
 
-def publish(repo, operation, files, author, reason):
+def publish(repo, operation, files, author, reason, issue=None):
     options={k:repo[k] for k in ('project','token','api_url','ssl_verify')}
-    branch='access/select-'+operation
+    issue_id=str((issue or {}).get('issue_id') or '').upper()
+    if issue is not None and not re.fullmatch(r'[A-Z][A-Z0-9_]*-\d+',issue_id):
+        raise ValueError('YouTrack не вернул корректный номер задачи для ветки')
+    branch='grante/'+issue_id.lower() if issue_id else 'access/select-'+operation
     exists=resource_exists(path='repository/branches/'+quote(branch,safe=''),**options)
     target=repo['target_branch']
     ref=branch if exists else target
@@ -102,15 +106,15 @@ def publish(repo, operation, files, author, reason):
         if not meta.get('last_commit_id') or body!=current:raise ValueError('Ревизия файла изменилась: '+item['path'])
         actions.append(dict(action='update',file_path=item['path'],content=item['after'],last_commit_id=meta['last_commit_id']))
     if actions:
-        payload=dict(branch=branch,commit_message='SELECT: '+reason,actions=actions)
+        payload=dict(branch=branch,commit_message=(issue_id+': ' if issue_id else '')+'SELECT: '+reason,actions=actions)
         if not exists:payload['start_branch']=target
         _gitlab_json_request(path='repository/commits',method='POST',payload=payload,**options)
     if not actions and not exists:
         return dict(project=repo['project'],mr_url=None,branch=None,target_branch=target,status='unchanged')
     opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':target},**options)
     mr=opened[0] if opened else _gitlab_json_request(path='merge_requests',method='POST',payload=dict(
-        source_branch=branch,target_branch=target,title=('SELECT: '+reason)[:250],
-        description='Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+item['action']+' SELECT · '+item['grantee'] for item in files),remove_source_branch=True),**options)
+        source_branch=branch,target_branch=target,title=((issue_id+': ' if issue_id else '')+'SELECT: '+reason)[:250],
+        description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+item['action']+' SELECT · '+item['grantee'] for item in files),remove_source_branch=True),**options)
     if not mr.get('web_url'):raise ValueError('GitLab не подтвердил создание MR; повторите с тем же номером операции')
     return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch=target)
 
@@ -122,16 +126,46 @@ def issue_description(user, plan, result):
            f'**Действие:** {action} SELECT',f'**Автор:** {user.email}',
            f"**Операция:** `{result['operation_id']}`",'', '## Объекты']
     lines.extend(f"- `{target}` — {action.lower()} SELECT для `{plan['grantee']}`." for target in targets)
-    lines.extend(['','## Причина',plan['reason'],'','## Merge requests'])
+    lines.extend(['','## Причина',plan['reason']])
+    if result['merge_requests']:lines.extend(['','## Merge requests'])
     for mr in result['merge_requests']:
         target=mr.get('target_branch') or 'основная ветка'
         lines.append(f"- [{mr['project']}]({mr['mr_url']}) → {target}" if mr.get('mr_url') else f"- {mr['project']}: изменения уже в {target}.")
     return '\n'.join(lines)
 
 
+def update_issue_description(*, base_url, token, ssl_verify, issue_id, description):
+    """Append MR links while retaining manual edits to the task description."""
+    from urllib.request import Request
+    from .entity_dev_meta import _urlopen_without_proxy
+    from .prototype_review import _normalize_bool
+    marker='## Merge requests'
+    if marker not in description:return
+    desired=description.split(marker,1)[1].strip().splitlines()
+    endpoint=base_url.rstrip('/')+'/api/issues/'+quote(issue_id,safe='')
+    headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','Accept':'application/json'}
+    with _urlopen_without_proxy(Request(endpoint+'?fields=description',headers=headers),timeout=15,
+                                ssl_verify=_normalize_bool(ssl_verify)) as response:
+        current=json.loads(response.read().decode('utf-8')).get('description') or ''
+    additions=[]
+    for line in desired:
+        urls=re.findall(r'\]\(([^)]+)\)',line)
+        if line not in current and not any(url in current for url in urls):additions.append(line)
+    if not additions:return
+    heading=re.search(r'(?m)^## Merge requests\s*$',current)
+    if heading:
+        following=re.search(r'(?m)^## ',current[heading.end():])
+        position=heading.end()+following.start() if following else len(current)
+        updated=current[:position].rstrip()+'\n'+'\n'.join(additions)+'\n\n'+current[position:]
+    else:updated=current.rstrip()+'\n\n'+marker+'\n'+'\n'.join(additions)+'\n'
+    request=Request(endpoint,data=json.dumps({'description':updated}).encode('utf-8'),headers=headers,method='POST')
+    with _urlopen_without_proxy(request,timeout=15,ssl_verify=_normalize_bool(ssl_verify)):
+        pass
+
+
 class GrantChanges:
-    def __init__(self, engine, context, create_issue=None):
-        self.engine,self.context,self.create_issue=engine,context,create_issue
+    def __init__(self, engine, context, create_issue=None, update_issue=None):
+        self.engine,self.context,self.create_issue,self.update_issue=engine,context,create_issue,update_issue
     def objects(self, search):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
@@ -181,7 +215,8 @@ class GrantChanges:
         if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
         result=json.loads(row['result']) if row['result'] else None
         return dict(operation_id=operation,state=row['state'],result=result,
-                    task_pending=bool(self.create_issue and row['state']=='done' and not (result or {}).get('issue')))
+                    task_pending=bool(self.create_issue and row['state']=='done' and not (result or {}).get('issue')),
+                    links_pending=bool(self.update_issue and row['state']=='done' and (result or {}).get('issue_update_error')))
     def apply(self, user, operation):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL lock_timeout='3s'"))
@@ -189,15 +224,18 @@ class GrantChanges:
             row=conn.execute(text("SELECT *,created_at < now()-interval '20 minutes' AS expired FROM tech_etl.app_grant_change_request WHERE id=:id"),dict(id=operation)).mappings().first()
             if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
             previous=json.loads(row['result']) if row['result'] else {}
-            task_only=bool(row['state']=='done' and self.create_issue and not previous.get('issue'))
-            if row['state']=='done' and not task_only:return previous
-            if not task_only and row['state'] not in {'previewed','partial'}:raise ValueError('Операция выполняется; проверьте её статус и ветку в GitLab')
+            resume_only=bool(row['state']=='done' and ((self.create_issue and not previous.get('issue'))
+                or (self.update_issue and previous.get('issue_update_error'))))
+            if row['state']=='done' and not resume_only:return previous
+            if not resume_only and row['state'] not in {'previewed','partial'}:
+                raise ValueError('Операция выполняется; проверьте её статус и задачу YouTrack')
             if row['state']=='previewed' and row['expired']:raise ValueError('Предпросмотр устарел; выполните его заново')
-            plan=json.loads(row['plan']);result=json.loads(row['result']) if row['result'] else dict(operation_id=operation,merge_requests=[])
+            plan=json.loads(row['plan']);result=previous or dict(operation_id=operation,merge_requests=[])
             conn.execute(text("UPDATE tech_etl.app_grant_change_request SET state='processing' WHERE id=:id"),dict(id=operation))
-        publishing=False
+        phase='validation'
+        state='done'
         try:
-            if not task_only:
+            if not resume_only:
                 self.validate_role(plan['grantee'])
                 contexts=[self.context(obj['schema_name'],obj['table_name']) for obj in plan['objects']]
                 repos={k:v for ctx in contexts for k,v in ctx['repositories'].items()}
@@ -206,40 +244,50 @@ class GrantChanges:
                 expected={(f['repository'],f['path']):f['before'] for ctx in contexts for f in ctx['files']}
                 fingerprints={(repo,path):hashlib.sha256(value.encode()).hexdigest() for (repo,path),value in expected.items()}
                 saved={(item['repository'],item['path']):item['fingerprint'] for item in plan['sources']}
-                if fingerprints!=saved:
-                    raise ValueError('YAML изменился после предпросмотра; требуется новая проверка')
-                publishing=True
-                done={mr['project'] for mr in result['merge_requests']}
-                for key in sorted({f['repository'] for f in plan['files']}):
-                    if repos[key]['project'] in done:continue
-                    result['merge_requests'].append(publish(repos[key],operation,[f for f in plan['files'] if f['repository']==key],user.email,plan['reason']))
-                    self.save(operation,'processing',result)
+                if fingerprints!=saved:raise ValueError('YAML изменился после предпросмотра; требуется новая проверка')
+            phase='issue'
             if self.create_issue and not result.get('issue'):
-                # Persist the attempt before POST. An uncertain response must never trigger another POST.
                 self.save(operation,'creating_issue',result)
                 try:
                     issue=self.create_issue(user,plan,result)
-                    if not issue.get('issue_id'):
+                    if not re.fullmatch(r'[A-Z][A-Z0-9_]*-\d+',str(issue.get('issue_id') or '').upper()):
                         raise ValueError('YouTrack не подтвердил создание задачи')
                 except Exception:
                     logging.getLogger('uvicorn.error').exception('[GRANTS] task creation uncertain operation=%s',operation)
                     result['state']='uncertain'
-                    result['error']='MR сохранены. Создание задачи не подтверждено; проверьте YouTrack по номеру операции перед повторным созданием'
+                    result['error']='Создание задачи не подтверждено; проверьте YouTrack по номеру операции перед повторным созданием'
                     self.save(operation,'uncertain',result)
                     return result
                 result['issue']=issue
                 self.save(operation,'processing',result)
-            result.pop('error',None);self.save(operation,'done',result)
+            phase='publishing'
+            if not resume_only:
+                done={mr['project'] for mr in result['merge_requests']}
+                for key in sorted({f['repository'] for f in plan['files']}):
+                    if repos[key]['project'] in done:continue
+                    args=[repos[key],operation,[f for f in plan['files'] if f['repository']==key],user.email,plan['reason']]
+                    result['merge_requests'].append(publish(*args,issue=result['issue']) if result.get('issue') else publish(*args))
+                    self.save(operation,'processing',result)
+            result.pop('error',None)
+            result.pop('state',None)
         except Exception:
             logging.getLogger('uvicorn.error').exception('[GRANTS] publish failed operation=%s',operation)
-            if not publishing:
-                result['error']='Роль, metadata или настройки изменились либо недоступны. Выполните новый предпросмотр; уже созданные MR сохранены'
-                result['state']='invalid'
-                self.save(operation,'invalid',result)
-                return result
-            result['error']='Не все MR опубликованы. Повторите с тем же номером операции; созданные MR будут сохранены'
-            self.save(operation,'partial',result)
-        return {**result,'operation_id':operation}
+            if phase=='validation':
+                result['error']='Роль, metadata или настройки изменились либо недоступны. Выполните новый предпросмотр; созданная задача и MR сохранены'
+                result['state']='invalid';state='invalid'
+            else:
+                result['error']='Не все MR опубликованы. Повторите с тем же номером операции; созданная задача и MR сохранены'
+                state='partial'
+        if result.get('issue') and self.update_issue:
+            try:
+                self.update_issue(user,plan,result)
+                result.pop('issue_update_error',None)
+            except Exception:
+                logging.getLogger('uvicorn.error').exception('[GRANTS] issue links update failed operation=%s',operation)
+                result['issue_update_error']='Задача и MR сохранены; не удалось обновить ссылки в задаче'
+        self.save(operation,state,result)
+        if state=='done' and result.get('issue_update_error'):result={**result,'state':'links_pending'}
+        return result
     def save(self, operation, state, result):
         with self.engine.begin() as conn:
             conn.execute(text('UPDATE tech_etl.app_grant_change_request SET state=:state,result=:result WHERE id=:id'),dict(id=operation,state=state,result=encode(result)))

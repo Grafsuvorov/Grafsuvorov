@@ -2,6 +2,7 @@ import ast
 import base64
 import copy
 import json
+import io
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -120,7 +121,10 @@ class GrantsTests(unittest.TestCase):
         self.context.return_value['repositories']['dbt']={**self.repo,'project':'dbt'}
         self.context.return_value['files'].append(dict(repository='dbt',kind='dbt',path='registry.yml',before=DBT))
         operation=self.preview()['operation_id']
-        def publish(repo,*args):return dict(project=repo['project'],mr_url='https://git/'+repo['project']+'/1')
+        self.service.update_issue=Mock()
+        def publish(repo,*args,**kwargs):
+            self.assertEqual(kwargs['issue']['issue_id'],'DWH-100')
+            return dict(project=repo['project'],mr_url='https://git/'+repo['project']+'/1')
         with patch.object(grants,'publish',side_effect=publish) as publisher:
             result=self.service.apply(self.user,operation)
             self.assertEqual(self.service.apply(self.user,operation),result)
@@ -133,26 +137,26 @@ class GrantsTests(unittest.TestCase):
         self.assertEqual(result['issue']['issue_id'],'DWH-100')
         self.assertEqual(self.service.status(self.user,operation)['result']['issue']['issue_id'],'DWH-100')
 
-    def test_task_waits_for_all_mrs_and_partial_retry_creates_it_once(self):
+    def test_task_is_created_before_mrs_and_partial_retry_reuses_it(self):
         self.service.create_issue=Mock(return_value=dict(issue_id='DWH-100'))
         self.context.return_value['repositories']['dbt']={**self.repo,'project':'dbt'}
         self.context.return_value['files'].append(dict(repository='dbt',kind='dbt',path='registry.yml',before=DBT))
         operation=self.preview()['operation_id']
         with patch.object(grants,'publish',side_effect=[dict(project='dbt',mr_url='dbt-mr'),RuntimeError('network')]):
             self.service.apply(self.user,operation)
-        self.service.create_issue.assert_not_called()
+        self.service.create_issue.assert_called_once()
         with patch.object(grants,'publish',return_value=dict(project='etl',mr_url='etl-mr')) as publisher:
             result=self.service.apply(self.user,operation)
         publisher.assert_called_once();self.service.create_issue.assert_called_once()
         self.assertEqual(len(result['merge_requests']),2)
 
-    def test_uncertain_youtrack_response_never_reposts_and_preserves_mrs(self):
+    def test_uncertain_youtrack_response_never_reposts_or_starts_mrs(self):
         self.service.create_issue=Mock(side_effect=TimeoutError('response lost'))
         operation=self.preview()['operation_id']
         with patch.object(grants,'publish',return_value=dict(project='etl',mr_url='https://git/1')):
             result=self.service.apply(self.user,operation)
         self.assertEqual(result['state'],'uncertain')
-        self.assertEqual(len(result['merge_requests']),1)
+        self.assertEqual(len(result['merge_requests']),0)
         with self.assertRaises(ValueError):self.service.apply(self.user,operation)
         self.service.create_issue.assert_called_once()
 
@@ -168,6 +172,24 @@ class GrantsTests(unittest.TestCase):
         publisher.assert_not_called();self.service.create_issue.assert_called_once()
         self.assertEqual(result['issue']['issue_id'],'DWH-100')
 
+    def test_creation_order_and_link_retry_never_duplicate_issue_or_mrs(self):
+        events=[]
+        self.service.create_issue=Mock(side_effect=lambda *args:(events.append('issue') or dict(issue_id='DWH-11111',link='https://yt/issue/DWH-11111')))
+        self.service.update_issue=Mock(side_effect=RuntimeError('YouTrack unavailable'))
+        operation=self.preview()['operation_id']
+        def publish(*args,**kwargs):
+            events.append('mr');return dict(project='etl',mr_url='https://git/mr/1')
+        with patch.object(grants,'publish',side_effect=publish) as publisher:
+            first=self.service.apply(self.user,operation)
+            self.assertEqual(events,['issue','mr'])
+            self.assertEqual(first['state'],'links_pending')
+            self.assertTrue(self.service.status(self.user,operation)['links_pending'])
+            self.service.update_issue.side_effect=None
+            self.context.side_effect=RuntimeError('metadata changed after MR')
+            result=self.service.apply(self.user,operation)
+        self.service.create_issue.assert_called_once();publisher.assert_called_once()
+        self.assertNotIn('issue_update_error',result)
+
     def test_publish_starts_and_targets_main_with_revision_guards(self):
         calls=[]
         def request(**kw):
@@ -178,12 +200,15 @@ class GrantsTests(unittest.TestCase):
             if kw['path']=='merge_requests':return dict(web_url='https://git/mr/1')
             return {}
         with patch.object(grants,'resource_exists',return_value=False),patch.object(grants,'file_content',return_value=ETL),patch.object(grants,'_gitlab_json_request',side_effect=request):
-            grants.publish({**self.repo,'target_branch':'main'},'uuid',[dict(path='meta.yml',before=ETL,after=ETL+'#changed',target='dm.orders',action='grant',grantee='person')],'author','Request')
+            grants.publish({**self.repo,'target_branch':'main'},'uuid',[dict(path='meta.yml',before=ETL,after=ETL+'#changed',target='dm.orders',action='grant',grantee='person')],'author','Request',issue=dict(issue_id='DWH-11111',link='https://yt/issue/DWH-11111'))
         commit=next(c for c in calls if c['path']=='repository/commits')
         self.assertEqual(commit['payload']['start_branch'],'main')
         self.assertEqual(commit['payload']['actions'][0]['last_commit_id'],'c1')
         mr=next(c for c in calls if c['path']=='merge_requests' and c.get('method')=='POST')
         self.assertEqual(mr['payload']['target_branch'],'main')
+        self.assertEqual(mr['payload']['source_branch'],'grante/dwh-11111')
+        self.assertIn('https://yt/issue/DWH-11111',mr['payload']['description'])
+        self.assertIn('DWH-11111',mr['payload']['title'])
 
 class GrantsOwnershipTests(unittest.TestCase):
     def test_on_dbt_routes_mixed_entities_and_uses_configured_branch(self):
@@ -249,6 +274,25 @@ class GrantsTaskIntegrationTests(unittest.TestCase):
         self.assertNotIn('release_date',options)
         self.assertNotIn('release_slot',options)
         self.assertEqual(options['watcher_email'],'author@example.com')
+
+class TaskLinkDescriptionTests(unittest.TestCase):
+    def test_links_are_appended_without_replacing_manual_edits_and_without_duplicates(self):
+        current='Автор изменил описание вручную.\n\n## Дополнение\nСохранить этот текст.\n'
+        desired='Стандартное описание\n\n## Merge requests\n- [etl](https://git/mr/1) → main'
+        calls=[]
+        def request(req,**kwargs):
+            calls.append(req)
+            return io.BytesIO(json.dumps({'description':current}).encode()) if req.get_method()=='GET' else io.BytesIO(b'{}')
+        with patch('api.services.entity_dev_meta._urlopen_without_proxy',side_effect=request):
+            grants.update_issue_description(base_url='https://yt',token='secret',ssl_verify=True,issue_id='DWH-11111',description=desired)
+        self.assertEqual([req.get_method() for req in calls],['GET','POST'])
+        payload=json.loads(calls[-1].data)
+        self.assertEqual(set(payload),{'description'})
+        self.assertTrue(payload['description'].startswith(current.rstrip()))
+        self.assertIn('https://git/mr/1',payload['description'])
+        with patch('api.services.entity_dev_meta._urlopen_without_proxy',return_value=io.BytesIO(json.dumps(payload).encode())) as request:
+            grants.update_issue_description(base_url='https://yt',token='secret',ssl_verify=True,issue_id='DWH-11111',description=desired)
+        request.assert_called_once()
 
 class ProductionSupportTests(unittest.TestCase):
     def test_support_engine_is_prod_and_key_checks_still_use_dev(self):

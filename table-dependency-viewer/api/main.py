@@ -15328,8 +15328,14 @@ def _object_grants_issue(user, plan, result):
     return {**issue,'link':_build_ytrack_link(issue.get('issue_id'))}
 
 
+def _object_grants_update_issue(user, plan, result):
+    from .services.object_grants import issue_description, update_issue_description
+    update_issue_description(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,ssl_verify=YOUTRACK_SSL_VERIFY,
+        issue_id=result['issue']['issue_id'],description=issue_description(user,plan,result))
+
+
 def _object_grants_service():
-    return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue)
+    return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,_object_grants_update_issue)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

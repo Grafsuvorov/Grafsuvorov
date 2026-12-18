@@ -7,6 +7,7 @@ src/components/ObjectGrantsPage.jsx
 docker compose up -d --build api frontend
 
 Новая миграция БД не требуется: задача хранится в result существующего журнала.
-Создаётся одна задача YouTrack с объектами, SELECT, получателем, причиной и MR.
+Создаётся одна задача YouTrack с объектами, SELECT, получателем и причиной.
+Новые ветки grante/dwh-11111 используют номер задачи. Ссылки MR дописываются в задачу.
 К релизу не привязывается. Параметры YouTrack — существующие YOUTRACK_* КХД.
 При uncertain/creating_issue сначала проверьте YouTrack по UUID операции.

@@ -1,0 +1,20 @@
+Обновить от корня проекта:
+api/main.py
+api/services/object_grants_repository.py
+src/components/ObjectGrantsPage.jsx
+src/components/Sidebar.jsx
+scripts/object_access_debug.py
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Страница называется «Доступ к данным».
+ETL-проект берётся из OBJECT_GRANTS_ETL_PROJECT либо origin ENTITY_META_GIT_REPO.
+Если checkout не настроен — используется GITLAB_PROJECT.
+OBJECT_GRANTS_ETL_TOKEN — необязательный отдельный токен, иначе GITLAB_TOKEN.
+Ветка master не заменяется другой автоматически.
+
+Проверка конкретного файла (не изменяет GitLab/БД, не выводит токен):
+docker compose exec -T api python - < scripts/object_access_debug.py
+
+Если файл всё ещё недоступен, вывод покажет сервер, проект, ветку и путь.

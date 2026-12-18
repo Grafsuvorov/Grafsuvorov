@@ -38,3 +38,6 @@ api/routers/object_grants.py
 api/services/object_grants.py
 src/components/ObjectGrantsPage.jsx
 scripts/support_prod_setup.sql
+
+api/services/object_grants_repository.py
+scripts/object_access_debug.py

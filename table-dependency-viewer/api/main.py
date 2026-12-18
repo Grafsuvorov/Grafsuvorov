@@ -15266,6 +15266,7 @@ from .services.object_grants import GrantChanges
 
 def _object_grants_context(schema, table):
     from .services.dbt_metadata_layout import MetadataRepository
+    from .services.object_grants_repository import etl_repository, load_etl_yaml
     from .services.prototype_review import _normalize_bool
     with engine.begin() as conn:
         conn.execute(text("SET LOCAL statement_timeout='10s'"))
@@ -15278,8 +15279,8 @@ def _object_grants_context(schema, table):
     lookup=DbtEntityLookup(engine)
     dbt=dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
         api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch='master')
-    etl=dict(project=_parse_gitlab_project(GITLAB_PROJECT),token=GITLAB_TOKEN,
-        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),target_branch='master')
+    etl=etl_repository(fallback_project=GITLAB_PROJECT,token=GITLAB_TOKEN,
+        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY))
     found=None
     if dbt['project'] and dbt['token'] and (not names or any(lookup(name) for name in names)):
         repository=MetadataRepository(ref='master',**{k:dbt[k] for k in ('project','token','api_url','ssl_verify')})
@@ -15301,8 +15302,7 @@ def _object_grants_context(schema, table):
         if lookup(name):continue
         if not etl['project'] or not etl['token']:raise ValueError('Не настроен доступ к ETL GitLab')
         path=_prototype_review_yaml_repo_path(name,schema,table)
-        content=_prototype_gitlab_file_content(file_path=path,ref='master',**{k:etl[k] for k in ('project','token','api_url','ssl_verify')})
-        if content is None:raise ValueError('Не найден ETL YAML в master: '+path)
+        content=load_etl_yaml(etl,path,read_file=_prototype_gitlab_file_content)
         data=yaml.safe_load(content) or {}
         if str(data.get('table_schema') or '').casefold()!=schema.casefold() or str(data.get('table_name') or '').casefold()!=table.casefold():
             raise ValueError('Объект в ETL YAML не совпадает с выбранной таблицей')

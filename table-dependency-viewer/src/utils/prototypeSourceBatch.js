@@ -50,20 +50,20 @@ export function sourceTaskWarning(response, submittedLoads) {
   const expected = submittedLoads.map((load) => `${load.target_schema}.${load.target_table}`.toLowerCase()).sort();
   const actual = response.task_contents?.source_targets?.map((target) => target.toLowerCase()).sort();
   if (!actual || expected.join('|') !== actual.join('|')) {
-    return `Задача ${response.issue.issue_id} создана, но API не подтвердил включение всех STG-таблиц (${expected.join(', ')}). Проверьте состав задачи и обновление API; повторное создание создаст другую задачу.`;
+    return `Задача ${response.issue.issue_id} создана, но API не подтвердил включение всех объектов из источников (${expected.join(', ')}). Проверьте состав задачи и обновление API; повторное создание создаст другую задачу.`;
   }
   return '';
 }
 
 export function combinedTaskLabel(sourceCount, diffCount) {
-  return `Создать общую задачу · STG: ${sourceCount} · diff: ${diffCount}`;
+  return `Создать общую задачу · Объекты: ${sourceCount} · diff: ${diffCount}`;
 }
 
 export function taskCreationBlockReason({ mrInput, result, sources, items, hasDirection, unresolvedItemsCount }) {
   if (result?.issue?.issue_id) return `Задача ${result.issue.issue_id} уже создана`;
-  if (sources.busy) return 'Дождитесь завершения генерации и подстановки параметров STG';
-  if (!sources.valid) return sources.errors?.[0] || 'Завершите генерацию всех выбранных STG-таблиц или снимите их выбор';
-  if (!String(mrInput || '').trim() && !sources.loads.length) return 'Добавьте STG-таблицы или выполните ревью MR';
+  if (sources.busy) return 'Дождитесь завершения генерации и подстановки параметров объектов';
+  if (!sources.valid) return sources.errors?.[0] || 'Завершите генерацию всех выбранных объектов или снимите их выбор';
+  if (!String(mrInput || '').trim() && !sources.loads.length) return 'Добавьте объекты из источников или выполните ревью MR';
   if (String(mrInput || '').trim()) {
     if (!result || result.mapping_required) return 'Сначала выполните ревью указанного MR';
     if (result.composition_stale) return 'Состав объектов MR изменился. Запустите полный review перед созданием задачи';

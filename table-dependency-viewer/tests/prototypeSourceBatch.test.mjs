@@ -44,7 +44,7 @@ test('missing STG confirmation from an old server cannot look like complete succ
 
 test('combined button explicitly names both STG and diff counts', async () => {
   const { combinedTaskLabel } = await import('../src/utils/prototypeSourceBatch.js');
-  assert.equal(combinedTaskLabel(2, 1), 'Создать общую задачу · STG: 2 · diff: 1');
+  assert.equal(combinedTaskLabel(2, 1), 'Создать общую задачу · Объекты: 2 · diff: 1');
 });
 
 test('saved YAML projection and keys win over physical DEV fields', async () => {

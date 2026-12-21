@@ -1,0 +1,9 @@
+Обновить от корня проекта:
+src/components/AdminPrototypeReviewPage.jsx
+src/components/PrototypeSourceLoadPanel.jsx
+src/utils/prototypeSourceBatch.js
+
+Пересобрать фронтенд:
+docker compose up -d --build frontend
+
+В подписях Prototype Review используется «Объект/Объекты» вместо STG.

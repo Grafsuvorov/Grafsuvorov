@@ -615,7 +615,7 @@ export default function AdminPrototypeReviewPage() {
       <section aria-label="Режим Prototype Review" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 20 }}>
         {[
           { value: "khd", title: "КХД", description: "ETL metadata, dbt и инженерный MR" },
-          { value: "ohd", title: "ОХД · dbt", description: "STG, SQL, registry и DQ · dbt MR в main" },
+          { value: "ohd", title: "ОХД · dbt", description: "Объекты, SQL, registry и DQ · dbt MR в main" },
         ].map((mode) => <button key={mode.value} type="button" aria-pressed={reviewMode === mode.value}
           className="cc-surface" disabled={loading || creatingIssue || parentLoading || sourceBatch.busy}
           style={{ margin: 0, textAlign: "left", cursor: "pointer", borderColor: reviewMode === mode.value ? "var(--accent, #4f7cff)" : undefined }}
@@ -1143,10 +1143,10 @@ export default function AdminPrototypeReviewPage() {
           </section>
 
           <section className="cc-surface">
-            <div className="section-title">{sourceBatch.selected ? "Общая задача: STG и diff" : "Задача по diff"}</div>
+            <div className="section-title">{sourceBatch.selected ? "Общая задача: объекты и diff" : "Задача по diff"}</div>
             <div className="prototype-import-actions">
               <div className="muted">
-                {isOhd ? "Одна задача для diff и выбранных STG-таблиц будет создана в проекте ОХД. SQL, registry и DQ-модели попадут в dbt MR с целевой веткой main." : "Одна задача будет создана на весь diff. ETL YAML, SQL объектов, dbt registry и DQ-модели будут синхронизированы в одноимённых ветках задачи."}
+                {isOhd ? "Одна задача для diff и выбранных объектов будет создана в проекте ОХД. SQL, registry и DQ-модели попадут в dbt MR с целевой веткой main." : "Одна задача будет создана на весь diff. ETL YAML, SQL объектов, dbt registry и DQ-модели будут синхронизированы в одноимённых ветках задачи."}
               </div>
               <button
                 type="button"
@@ -1162,10 +1162,10 @@ export default function AdminPrototypeReviewPage() {
             {!creatingIssue && creationBlockReason && !result.issue?.issue_id && <p className="muted">{creationBlockReason}</p>}
             <div className="card" style={{ marginTop: 16 }}>
               <div className="section-title">Состав общей задачи и MR</div>
-              <div>Объекты diff: {reviewItemsDraft.length} · STG: {sourceBatch.ready || 0} из {sourceBatch.selected} готовы</div>
+              <div>Объекты diff: {reviewItemsDraft.length} · Объекты: {sourceBatch.ready || 0} из {sourceBatch.selected} готовы</div>
               {reviewItemsDraft.map((item) => <div className="mono" key={item.item_id || item.target_fqn}>diff · {item.target_fqn}</div>)}
-              {sourceBatch.loads.map((load) => <div className="mono" key={`${load.target_schema}.${load.target_table}`}>STG · {load.target_schema}.{load.target_table}</div>)}
-              {!!sourceBatch.selected && <p className="muted">Все выбранные STG-таблицы будут добавлены автоматически. Для исключения таблицы снимите выбор в её карточке выше.</p>}
+              {sourceBatch.loads.map((load) => <div className="mono" key={`${load.target_schema}.${load.target_table}`}>Объект · {load.target_schema}.{load.target_table}</div>)}
+              {!!sourceBatch.selected && <p className="muted">Все выбранные объекты будут добавлены автоматически. Для исключения объекта снимите выбор в её карточке выше.</p>}
             </div>
             {result.source_task_warning && <p className="page-error">{result.source_task_warning}</p>}
             {creatingIssue ? (

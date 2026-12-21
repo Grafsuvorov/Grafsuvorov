@@ -183,18 +183,18 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
   const taskCreating = creating || Boolean(combinedAction?.creating);
   const busy = disabled || taskCreating || runningAll || parentLoading || rows.some((row) => row.busy || row.lookupBusy);
   return <section className="cc-surface prototype-source-load">
-    <div className="section-title">STG: таблицы из источников · {mode.toUpperCase()}</div>
-    <p className="muted">Добавьте таблицы и сгенерируйте каждую в DEV. Готовые результаты сохраняются отдельно. Затем создайте одну задачу для STG или объедините их с проверенным diff.</p>
+    <div className="section-title">Объекты из источников · {mode.toUpperCase()}</div>
+    <p className="muted">Добавьте объекты и сгенерируйте каждый в DEV. Готовые результаты сохраняются отдельно. Затем создайте одну задачу для объектов или объедините их с проверенным diff.</p>
     <div className="prototype-import-actions">
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setCreated(null); setRows((prev) => [...prev, { id: nextSourceRow++, selected: true, ready: null, busy: false, expanded: true }]); }}>+ Добавить STG-таблицу</button>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => { setCreated(null); setRows((prev) => [...prev, { id: nextSourceRow++, selected: true, ready: null, busy: false, expanded: true }]); }}>+ Добавить объект</button>
       <button type="button" className="btn btn-ghost" disabled={busy || !rows.some((r) => r.selected && !r.ready)} onClick={runAll}>Сгенерировать непроверенные</button>
       <span className="muted">Готово {summary.ready} из {summary.selected} выбранных</span>
     </div>
     {rows.map((row, index) => <section key={row.id} className="cc-surface" style={{ marginTop: 14 }}>
       <div className="prototype-import-actions">
-        <label><input type="checkbox" checked={row.selected} disabled={busy} onChange={(e) => update(row.id, { selected: e.target.checked })} /> Таблица {index + 1}</label>
+        <label><input type="checkbox" checked={row.selected} disabled={busy} onChange={(e) => update(row.id, { selected: e.target.checked })} /> Объект {index + 1}</label>
         <span className="mono">{row.ready ? `${row.ready.target_schema}.${row.ready.target_table}` : "Настройте и выполните генерацию"}</span>
-        <span className="prototype-badge">{row.busy ? "Генерация…" : row.lookupBusy ? "Подстановка…" : row.ready ? "Готова" : "Не готова"}</span>
+        <span className="prototype-badge">{row.busy ? "Генерация…" : row.lookupBusy ? "Подстановка…" : row.ready ? "Готов" : "Не готов"}</span>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => update(row.id, { expanded: !row.expanded })}>{row.expanded ? "Свернуть" : "Параметры и SQL"}</button>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setRows((prev) => prev.filter((r) => r.id !== row.id))}>Убрать</button>
       </div>
@@ -205,10 +205,10 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
     </section>)}
     {summary.errors.map((message) => <p className="page-error" key={message}>{message}</p>)}
     {!!summary.selected && <div className="card" style={{ marginTop: 16 }}>
-      <div className="section-title">Одна задача для выбранных STG-таблиц{hasDiff ? " и diff" : ""}</div>
+      <div className="section-title">Одна задача для выбранных объектов{hasDiff ? " и diff" : ""}</div>
       {hasDiff ? <>
-        <p className="muted">Это одна задача, включающая выбранные STG-таблицы и объекты из MR.</p>
-        {summary.loads.map((load) => <div className="mono" key={`${load.target_schema}.${load.target_table}`}>STG · {load.target_schema}.{load.target_table}</div>)}
+        <p className="muted">Это одна задача, включающая выбранные объекты и объекты из MR.</p>
+        {summary.loads.map((load) => <div className="mono" key={`${load.target_schema}.${load.target_table}`}>Объект · {load.target_schema}.{load.target_table}</div>)}
         {(combinedAction?.diffTargets || []).map((target) => <div className="mono" key={target}>diff · {target}</div>)}
         <div className="prototype-source-task-actions">
           <button type="button" className="btn btn-primary prototype-combined-task-button"
@@ -233,7 +233,7 @@ const PrototypeSourceLoadPanel = forwardRef(function PrototypeSourceLoadPanel({ 
           </label>
         </div>
         <div className="prototype-source-task-actions">
-        <button type="button" className="btn btn-primary" disabled={busy || Boolean(created?.issue?.issue_id)} aria-busy={taskCreating} onClick={createTask}>{taskCreating ? "Создаём задачу и MR…" : `Создать задачу · STG: ${summary.selected}`}</button>
+        <button type="button" className="btn btn-primary" disabled={busy || Boolean(created?.issue?.issue_id)} aria-busy={taskCreating} onClick={createTask}>{taskCreating ? "Создаём задачу и MR…" : `Создать задачу · Объекты: ${summary.selected}`}</button>
         </div>
       </>}
       {taskCreating && <p role="status" aria-live="polite">Создаём задачу YouTrack и публикуем MR. Дождитесь результата, повторно нажимать не нужно.</p>}

@@ -1,0 +1,7 @@
+api/services/object_grants_delivery.py
+src/components/ObjectGrantsPage.jsx
+
+docker compose up -d --build api frontend
+
+Existing request stopped by dbt checks:
+click «Продолжить применение» after updating; no new task or MR is needed.

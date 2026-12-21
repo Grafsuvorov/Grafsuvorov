@@ -67,7 +67,7 @@ export default function ObjectGrantsPage(){
     catch(err){setError(err.message);}finally{submitting.current=false;setBusy(false);}
   };
   return <div className="maintenance-page">
-    <header className="maintenance-heading"><div><h1>Доступ к данным</h1><p>Выберите получателей или отзовите текущий доступ. После создания задачи приложение примет MR, выполнит deploy ETL и запустит применение прав.</p></div></header>
+    <header className="maintenance-heading"><div><h1>Доступ к данным</h1><p>Выберите получателей или отзовите текущий доступ. После создания задачи приложение примет MR в ETL, выполнит deploy ETL и запустит применение прав. В dbt создаётся MR для ручного мерджа.</p></div></header>
     {error&&<p className="page-error" role="alert">{error}</p>}
     <section className="cc-surface"><fieldset className="maintenance-fields" disabled={locked}>
       <label className="maintenance-wide"><span>Для каких объектов изменить права</span><div className="maintenance-row-actions"><SuggestionInput aria-label="Объект PROD" disabled={busy} value={search} options={suggestions.map(item=>`${item.schema_name}.${item.table_name}`)} onValueChange={setSearch} placeholder="Начните вводить schema.table"/><button type="button" className="btn btn-ghost" disabled={!search||rows.length>=60} onClick={add}>Выбрать</button></div></label>

@@ -1,4 +1,4 @@
-"""Resumable access delivery: merge both repositories, deploy ETL, then run grants DAG."""
+"""Resumable access delivery: keep dbt MRs open, merge/deploy ETL, then run grants DAG."""
 import os
 from urllib.parse import quote
 
@@ -35,20 +35,27 @@ class GrantsDelivery:
 
     def __call__(self, plan, result):
         delivery=result.setdefault('delivery',{})
+        etl=self.repositories.get('etl')
+        etl_project=(plan['repositories'].get('etl') or etl or {}).get('project')
+        for item in result['merge_requests']:
+            if item['project']!=etl_project:item['auto_merge']=False
+        if not any(item['project']==etl_project and item.get('mr_url') for item in result['merge_requests']):
+            delivery.update(stage='done',message='MR dbt оставлен для ручного мерджа. Изменений для deploy ETL нет')
+            return
         # Validate deployment configuration before accepting any MR.
         if not self.airflow_url or not self.deploy_job:
             raise ValueError('Настройте Airflow и OBJECT_GRANTS_ETL_DEPLOY_JOB перед применением прав')
-        etl=self.repositories.get('etl')
         if not etl or not etl.get('token'):raise ValueError('Не настроен проект ETL для deploy')
         for key,saved in plan['repositories'].items():
+            if key!='etl':continue
             current=self.repositories.get(key)
             if not current or any(current.get(field)!=saved.get(field) for field in ('project','api_url','target_branch')):
                 raise ValueError('Настройки проекта изменились после создания MR: '+key)
-        # Every MR is verified by project, target, source and immutable source SHA.
+        # dbt is publication-only: neither its checks nor its state block ETL.
         for item in result['merge_requests']:
+            if item['project']!=etl['project']:continue
             if not item.get('mr_url'):continue
-            repo=next((value for value in self.repositories.values() if value['project']==item['project']),None)
-            if not repo:raise ValueError('Не настроен проект '+item['project'])
+            repo=etl
             iid=item.get('mr_iid') or item['mr_url'].rstrip('/').rsplit('/',1)[-1]
             mr=self.git(repo,'merge_requests/'+str(iid))
             if mr.get('target_branch')!=repo['target_branch'] or mr.get('source_branch')!=item['branch']:
@@ -81,13 +88,10 @@ class GrantsDelivery:
             self.merge(repo,mr)
             delivery.update(stage='merge',message='Принимаем MR в '+repo['target_branch']+': '+item['project']);return
 
-        # Only ETL is deployed. DBT MRs have already been merged above.
+        # Only ETL is merged and deployed; dbt MRs remain available for manual review.
         if not delivery.get('etl_sha'):
             etl_mr=next((item for item in result['merge_requests'] if item['project']==etl['project'] and item.get('merged')),None)
-            if etl_mr:delivery['etl_sha']=etl_mr['merge_sha']
-            else:
-                branch=self.git(etl,'repository/branches/'+quote(etl['target_branch'],safe=''))
-                delivery['etl_sha']=(branch.get('commit') or {}).get('id')
+            delivery['etl_sha']=(etl_mr or {}).get('merge_sha')
             if not delivery.get('etl_sha'):raise ValueError('Не найден коммит основной ветки ETL для deploy')
             delivery.update(stage='deploy',message='Ищем pipeline ETL для deploy');return
         if not delivery.get('pipeline_id'):
@@ -132,8 +136,10 @@ class GrantsDelivery:
         delivery.update(dag_id=dag,dag_run_id=run_id,dag_state=run.get('state'),
             dag_url=self.airflow_url+'/dags/'+dag+'/grid?dag_run_id='+quote(run_id,safe=''))
         if run.get('state')=='failed':raise ValueError('DAG применения прав завершился с ошибкой. Проверьте запуск '+run_id+' в Airflow')
+        pending_dbt=any(item.get('auto_merge') is False for item in result['merge_requests'])
+        completed='Deploy ETL и DAG завершены. MR dbt оставлен для ручного мерджа' if pending_dbt else 'Права применены'
         delivery.update(stage='done' if run.get('state')=='success' else 'dag',
-            message='Права применены' if run.get('state')=='success' else 'DAG применения прав запущен; ожидаем завершение')
+            message=completed if run.get('state')=='success' else 'DAG применения прав запущен; ожидаем завершение')
 
 
 def delivery_settings(repositories, airflow_url, username, password):

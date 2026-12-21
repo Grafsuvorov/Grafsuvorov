@@ -52,11 +52,11 @@ class DeliveryTests(unittest.TestCase):
         return copy.deepcopy(self.run)
     def step(self):self.delivery(self.plan,self.result)
     def merged(self):
-        for key in self.mrs:self.mrs[key].update(state='merged',merge_commit_sha=key+'merge')
+        self.mrs['etl'].update(state='merged',merge_commit_sha='etlmerge')
     def deployed(self):
         self.merged();self.step();self.pipeline['status']='success';self.jobs[0]['status']='success'
-    def test_both_mrs_merge_then_only_etl_deploy_then_dag(self):
-        self.step();self.assertTrue(self.mrs['etl']['state']=='merged' or self.mrs['dbt']['state']=='merged')
+    def test_only_etl_mr_merges_then_deploy_then_dag(self):
+        self.step();self.assertEqual(self.mrs['etl']['state'],'merged')
         self.step();self.step();self.step()
         self.assertEqual(sum(e[2]=='jobs/20/play' for e in self.events),1)
         self.assertFalse(any(e[0]=='airflow' for e in self.events))
@@ -65,7 +65,26 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.result['delivery']['stage'],'dag')
         self.step();self.assertEqual(sum(e[0]=='airflow' and e[1]=='POST' for e in self.events),1)
         self.run['state']='success';self.step();self.assertEqual(self.result['delivery']['stage'],'done')
-        self.assertEqual(sum(e[1]=='PUT' for e in self.events),2)
+        self.assertEqual(sum(e[1]=='PUT' for e in self.events),1)
+        self.assertEqual(self.mrs['dbt']['state'],'opened')
+        self.assertFalse(any(e[0]=='dbt' for e in self.events))
+        self.assertIn('MR dbt оставлен',self.result['delivery']['message'])
+    def test_failed_dbt_checks_do_not_block_etl_or_resume(self):
+        self.mrs['dbt'].update(head_pipeline={'status':'failed'},has_conflicts=True)
+        self.result['delivery']=dict(stage='failed',message='Проверки MR не прошли: dbt')
+        for _ in range(3):self.step()
+        self.assertEqual(self.mrs['etl']['state'],'merged')
+        self.assertEqual(sum(e[2]=='jobs/20/play' for e in self.events),1)
+        self.assertFalse(any(e[0]=='dbt' for e in self.events))
+    def test_dbt_settings_changes_do_not_block_etl_delivery(self):
+        self.delivery.repositories={**self.repos,'dbt':{**self.repos['dbt'],'project':'another-dbt'}}
+        self.deployed();self.step()
+        self.assertEqual(self.result['delivery']['stage'],'dag')
+        self.assertFalse(any(e[0]=='dbt' for e in self.events))
+    def test_changed_etl_project_still_blocks_delivery(self):
+        self.delivery.repositories={**self.repos,'etl':{**self.repos['etl'],'project':'another-etl'}}
+        with self.assertRaisesRegex(ValueError,'Настройки проекта изменились'):self.step()
+        self.assertEqual(self.events,[])
     def test_pipeline_success_without_deploy_success_never_runs_dag(self):
         self.merged();self.step();self.pipeline['status']='success';self.jobs[0]['status']='running';self.step()
         self.assertFalse(any(e[0]=='airflow' for e in self.events))
@@ -118,10 +137,14 @@ class DeliveryTests(unittest.TestCase):
         with patch.object(module,'_airflow_json_request',side_effect=timeout):
             with self.assertRaises(TimeoutError):self.step()
         self.step();self.assertEqual(sum(e[0]=='airflow' and e[1]=='POST' for e in self.events),1)
-    def test_dbt_only_change_still_deploys_etl_main(self):
-        self.result['merge_requests']=self.result['merge_requests'][1:];self.deployed();self.step()
-        self.assertTrue(self.result['delivery']['deploy_success'])
-        self.assertIn(('etl','GET','repository/branches/main'),self.events)
+    def test_dbt_only_change_keeps_mr_without_deploy_or_dag(self):
+        self.result['merge_requests']=self.result['merge_requests'][1:]
+        self.delivery.airflow_url=''
+        self.step()
+        self.assertEqual(self.result['delivery']['stage'],'done')
+        self.assertFalse(self.result['merge_requests'][0]['auto_merge'])
+        self.assertEqual(self.events,[])
+        self.assertEqual(self.mrs['dbt']['state'],'opened')
 
 
 class CurrentAndJournalTests(unittest.TestCase):

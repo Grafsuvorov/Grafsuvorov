@@ -190,6 +190,20 @@ class GrantsTests(unittest.TestCase):
         self.service.create_issue.assert_called_once();publisher.assert_called_once()
         self.assertNotIn('issue_update_error',result)
 
+    def test_simple_preview_accepts_direction_and_creates_only_grants_diffs(self):
+        app=FastAPI();app.include_router(build_grants_router(fixtures.user,lambda:self.service))
+        with TestClient(app) as client:
+            response=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=dict(
+                objects=self.objects,grantee='person',action='grant',reason='Заявка на доступ',direction='Финансы'))
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual([f['path'] for f in response.json()['files']],['meta.yml'])
+            with self.db.connect() as conn:
+                plan=json.loads(conn.execute('SELECT plan FROM tech_etl.app_grant_change_request').scalar())
+            self.assertEqual(plan['direction'],'Финансы')
+            self.assertEqual(yaml.safe_load(plan['files'][0]['after'])['key_attributes'],['ID'])
+            self.assertNotIn('sql',plan['files'][0]['path'])
+            self.assertEqual(client.post('/api/object-grants/reconcile',headers={'x-test-role':'analyst'},json={}).status_code,404)
+
     def test_publish_starts_and_targets_main_with_revision_guards(self):
         calls=[]
         def request(**kw):
@@ -257,13 +271,13 @@ class GrantsOwnershipTests(unittest.TestCase):
 class GrantsTaskIntegrationTests(unittest.TestCase):
     def test_youtrack_request_has_description_but_no_release_fields_or_links(self):
         fields=('youtrack_url','youtrack_project_id','youtrack_project','youtrack_token','youtrack_queue','youtrack_issue_type',
-                'youtrack_ssl_verify','default_estimate_minutes','estimate_field_name','card_type_field_name','card_type_value','assignee_field_name','assignee_query')
+                'youtrack_ssl_verify','default_estimate_minutes','estimate_field_name','card_type_field_name','card_type_value','assignee_field_name','assignee_query','direction_field_name')
         deps=SimpleNamespace(**{field:field for field in fields})
         create=Mock(return_value={'issue_id':'DWH-100'})
         namespace=dict(__name__='api.main',_prototype_issue_workflow_dependencies=lambda:deps,
                        create_ytrack_issue=create,_build_ytrack_link=lambda value:'https://yt/issue/'+value)
         function=fixtures.AccessAndContextTests().load_function('_object_grants_issue',namespace)
-        plan=dict(action='revoke',grantee='bi',reason='Заявка',files=[dict(target='dm.orders')])
+        plan=dict(action='revoke',grantee='bi',reason='Заявка',direction='Финансы',files=[dict(target='dm.orders')])
         result=dict(operation_id='uuid',merge_requests=[dict(project='etl',mr_url='https://git/mr/1')])
         issue=function(SimpleNamespace(email='author@example.com'),plan,result)
         self.assertEqual(issue['issue_id'],'DWH-100')
@@ -274,6 +288,7 @@ class GrantsTaskIntegrationTests(unittest.TestCase):
         self.assertNotIn('release_date',options)
         self.assertNotIn('release_slot',options)
         self.assertEqual(options['watcher_email'],'author@example.com')
+        self.assertEqual(options['direction'],'Финансы')
 
 class TaskLinkDescriptionTests(unittest.TestCase):
     def test_links_are_appended_without_replacing_manual_edits_and_without_duplicates(self):

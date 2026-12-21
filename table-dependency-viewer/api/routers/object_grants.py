@@ -2,7 +2,7 @@ import logging
 from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Query
-from pydantic import BaseModel,Field,StrictBool
+from pydantic import BaseModel,Field
 
 class ObjectRef(BaseModel):
     schema_name:str=Field(min_length=1,max_length=128)
@@ -13,13 +13,11 @@ class Preview(BaseModel):
     grantee:str=Field(min_length=1,max_length=500)
     action:Literal['grant','revoke']
     reason:str=Field(min_length=5,max_length=500)
+    direction:str=Field(min_length=1,max_length=500)
     class Config:extra='forbid'
 class Apply(BaseModel):
     operation_id:UUID
     class Config:extra='forbid'
-
-class Reconcile(Apply):
-    confirm_not_created:StrictBool=False
 
 def build_grants_router(get_user,get_service):
     router=APIRouter(prefix='/api/object-grants',tags=['object-grants'])
@@ -39,15 +37,11 @@ def build_grants_router(get_user,get_service):
     @router.post('/preview')
     def preview(payload:Preview,request:Request):
         user=get_user(request)
-        if len(payload.reason.strip())<5 or not payload.grantee.strip():raise HTTPException(400,'Укажите роль и причину')
-        return run(lambda:get_service().preview(user,[obj.model_dump() for obj in payload.objects],payload.grantee.strip(),payload.action,payload.reason.strip()))
+        if len(payload.reason.strip())<5 or not payload.grantee.strip() or not payload.direction.strip():raise HTTPException(400,'Укажите роль, направление и описание')
+        return run(lambda:get_service().preview(user,[obj.model_dump() for obj in payload.objects],payload.grantee.strip(),payload.action,payload.reason.strip(),payload.direction.strip()))
     @router.post('/apply')
     def apply(payload:Apply,request:Request):
         user=get_user(request);return run(lambda:get_service().apply(user,str(payload.operation_id)))
-    @router.post('/reconcile')
-    def reconcile(payload:Reconcile,request:Request):
-        user=get_user(request)
-        return run(lambda:get_service().reconcile(user,str(payload.operation_id),payload.confirm_not_created))
     @router.get('/requests/{operation_id}')
     def status(operation_id:UUID,request:Request):
         user=get_user(request);return run(lambda:get_service().status(user,str(operation_id)))

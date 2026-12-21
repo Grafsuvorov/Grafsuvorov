@@ -43,4 +43,3 @@ api/services/object_grants_repository.py
 scripts/object_access_debug.py
 
 api/services/youtrack_issue_errors.py
-api/services/object_access_recovery.py

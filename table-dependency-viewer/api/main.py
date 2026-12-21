@@ -15319,6 +15319,7 @@ def _object_grants_issue(user, plan, result):
         base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
         token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
         ssl_verify=deps.youtrack_ssl_verify,
+        direction=plan.get('direction') or None,direction_field_name=deps.direction_field_name,
         summary=f"{action} SELECT для {plan['grantee']}",description=issue_description(user,plan,result),
         default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
         card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
@@ -15334,19 +15335,9 @@ def _object_grants_update_issue(user, plan, result):
         issue_id=result['issue']['issue_id'],description=issue_description(user,plan,result))
 
 
-def _object_grants_find_issue(user, operation):
-    from .services.object_access_recovery import find_issue_by_operation
-    from .services.prototype_review import _resolve_ytrack_project_id
-    project_id=_resolve_ytrack_project_id(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,
-        project_id=YOUTRACK_PROJECT_ID,project=YOUTRACK_PROJECT,ssl_verify=YOUTRACK_SSL_VERIFY)
-    found=find_issue_by_operation(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,ssl_verify=YOUTRACK_SSL_VERIFY,
-        project_id=project_id,operation_id=operation)
-    return {**found,'link':_build_ytrack_link(found['issue_id'])} if found else None
-
-
 def _object_grants_service():
     return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,
-        _object_grants_update_issue,_object_grants_find_issue)
+        _object_grants_update_issue)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

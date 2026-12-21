@@ -1,0 +1,19 @@
+Обновить от корня проекта:
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+src/api/maintenance.js
+src/components/ObjectGrantsPage.jsx
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+После обновления: выбрать объекты, получателя и действие, указать
+направление и описание, проверить diff YAML и нажать «Создать задачу».
+Старый UUID больше не поднимается из браузера и не блокирует форму.
+Привязки к релизу нет. MR меняет только grants в YAML.
+Миграция БД не нужна, старый журнал не удаляется.
+
+Больше не используются (остатки этих файлов на сервере не мешают):
+api/services/object_access_recovery.py
+src/utils/objectAccessSession.js

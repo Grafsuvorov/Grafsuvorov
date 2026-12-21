@@ -5,7 +5,6 @@ import difflib
 import hashlib
 import logging
 import re
-from datetime import datetime,timezone
 from .youtrack_issue_errors import IssueCreationRejected
 import json
 from uuid import uuid4
@@ -166,8 +165,8 @@ def update_issue_description(*, base_url, token, ssl_verify, issue_id, descripti
 
 
 class GrantChanges:
-    def __init__(self, engine, context, create_issue=None, update_issue=None, find_issue=None):
-        self.engine,self.context,self.create_issue,self.update_issue,self.find_issue=engine,context,create_issue,update_issue,find_issue
+    def __init__(self, engine, context, create_issue=None, update_issue=None):
+        self.engine,self.context,self.create_issue,self.update_issue=engine,context,create_issue,update_issue
     def objects(self, search):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
@@ -186,7 +185,7 @@ class GrantChanges:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
             if not conn.execute(text('SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=:name'),dict(name=grantee)).scalar():
                 raise ValueError('Пользователь или роль не найдены в PROD Greenplum')
-    def preview(self, user, objects, grantee, action, reason):
+    def preview(self, user, objects, grantee, action, reason, direction=""):
         self.validate_role(grantee)
         files={};repos={};sources={}
         for obj in objects:
@@ -204,7 +203,7 @@ class GrantChanges:
         operation=str(uuid4())
         plan=dict(files=list(files.values()),repositories={k:{x:y for x,y in v.items() if x!='token'} for k,v in repos.items()},
                   sources=[dict(repository=key[0],path=key[1],fingerprint=value) for key,value in sorted(sources.items())],
-                  objects=objects,grantee=grantee,action=action,reason=reason)
+                  objects=objects,grantee=grantee,action=action,reason=reason,direction=direction)
         with self.engine.begin() as conn:
             if not conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_grant_change_request'")).scalar():
                 conn.execute(text(DDL))
@@ -219,35 +218,6 @@ class GrantChanges:
         return dict(operation_id=operation,state=row['state'],result=result,
                     task_pending=bool(self.create_issue and row['state']=='done' and not (result or {}).get('issue')),
                     links_pending=bool(self.update_issue and row['state']=='done' and (result or {}).get('issue_update_error')))
-    def reconcile(self, user, operation, confirm_not_created=False):
-        with self.engine.connect() as conn:
-            row=conn.execute(text('SELECT actor,state,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
-        if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
-        if row['state']!='uncertain':return self.status(user,operation)
-        if not self.find_issue:raise ValueError('Поиск задач YouTrack не настроен')
-        found=self.find_issue(user,operation)
-        with self.engine.begin() as conn:
-            conn.execute(text("SET LOCAL lock_timeout='3s'"))
-            conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
-            current=conn.execute(text('SELECT actor,state,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
-            if current['actor']!=user.email:raise ValueError('Операция другого пользователя')
-            result=json.loads(current['result']) if current['result'] else {'operation_id':operation,'merge_requests':[]}
-            state=current['state']
-            if state=='uncertain':
-                audit=dict(checked_by=user.email,checked_at=datetime.now(timezone.utc).isoformat())
-                if found:
-                    result['issue']=found;state='partial';result.pop('error',None)
-                    result['reconciliation']={**audit,'outcome':'found'}
-                elif confirm_not_created:
-                    state='issue_rejected';result.pop('error',None)
-                    result['reconciliation']={**audit,'outcome':'confirmed_not_created'}
-                else:
-                    result['reconciliation']={**audit,'outcome':'not_found'}
-                    result['error']='Поиск не нашёл задачу с этим номером операции. Проверьте YouTrack перед разрешением повторного создания'
-                result['state']=state
-                conn.execute(text('UPDATE tech_etl.app_grant_change_request SET state=:state,result=:result WHERE id=:id'),dict(state=state,result=encode(result),id=operation))
-        return dict(operation_id=operation,state=state,result=result)
-
     def apply(self, user, operation):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL lock_timeout='3s'"))
@@ -294,7 +264,7 @@ class GrantChanges:
                 except Exception:
                     logging.getLogger('uvicorn.error').exception('[GRANTS] task creation uncertain operation=%s',operation)
                     result['state']='uncertain'
-                    result['error']='Создание задачи не подтверждено; проверьте YouTrack по номеру операции перед повторным созданием'
+                    result['error']='YouTrack не подтвердил создание задачи. Проверьте список задач перед повторным созданием'
                     self.save(operation,'uncertain',result)
                     return result
                 result['issue']=issue

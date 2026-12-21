@@ -120,6 +120,30 @@ class DeliveryTests(unittest.TestCase):
                 self.jobs=[] if status=='absent' else [dict(id=20,name='deploy',status=status)]
                 with self.assertRaises(ValueError):self.step()
         self.assertFalse(any(e[0]=='airflow' for e in self.events))
+    def test_deploy_stage_resolves_actual_airflow_sync_job(self):
+        name='AIRFLOW_HOME sync with main branch on rgm-s-khair02n{1,2,3}.hq.root.ad'
+        self.jobs=[dict(id=20,name=name,stage='deploy',status='manual')]
+        self.merged();self.step();self.step()
+        self.assertIn(('etl','POST','jobs/20/play'),self.events)
+        self.assertEqual(self.result['delivery']['deploy_job_names'],[name])
+        self.assertFalse(any(e[0]=='airflow' for e in self.events))
+        self.pipeline['status']='success';self.jobs[0]['status']='success';self.step()
+        self.assertEqual(self.result['delivery']['stage'],'dag')
+    def test_ambiguous_deploy_stage_requires_exact_job_name(self):
+        self.jobs=[dict(id=20,name='sync airflow',stage='deploy',status='manual'),
+            dict(id=21,name='deploy another service',stage='deploy',status='manual')]
+        self.merged();self.step()
+        with self.assertRaisesRegex(ValueError,'несколько заданий'):self.step()
+        self.assertFalse(any(e[1]=='POST' for e in self.events))
+        self.delivery.deploy_job='sync airflow';self.step()
+        self.assertIn(('etl','POST','jobs/20/play'),self.events)
+        self.assertNotIn(('etl','POST','jobs/21/play'),self.events)
+    def test_wrong_explicit_job_does_not_select_unrelated_deploy_stage(self):
+        self.jobs=[dict(id=20,name='sync airflow',stage='deploy',status='manual')]
+        self.delivery.deploy_job='misspelled sync'
+        self.merged();self.step()
+        with self.assertRaisesRegex(ValueError,'Доступные задания: sync airflow'):self.step()
+        self.assertFalse(any(e[1]=='POST' for e in self.events))
     def test_graphql_fallback_for_proxy(self):
         original=self.git
         def blocked(**kw):

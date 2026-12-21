@@ -6,6 +6,19 @@ from .entity_dev_meta import _gitlab_json_request, _gitlab_graphql_request
 from .dev_meta import _airflow_json_request
 
 
+def select_deploy_jobs(jobs, selector):
+    """Prefer an exact job name; a stage is usable only when it has one job."""
+    exact=[job for job in jobs if job.get('name')==selector]
+    if exact:return exact
+    stage=[job for job in jobs if job.get('stage')==selector]
+    if len(stage)==1:return stage
+    names=', '.join(str(job.get('name')) for job in (stage or jobs)[:10]) or 'нет заданий'
+    if stage:
+        raise ValueError('В этапе '+selector+' несколько заданий: '+names+'. Укажите точное имя в OBJECT_GRANTS_ETL_DEPLOY_JOB')
+    raise ValueError('В pipeline ETL не найдено deploy-задание или этап '+selector+
+        '. Доступные задания: '+names+'. Укажите OBJECT_GRANTS_ETL_DEPLOY_JOB')
+
+
 class GrantsDelivery:
     def __init__(self, repositories, *, airflow_url, username, password, deploy_job='deploy'):
         self.repositories=repositories
@@ -110,15 +123,15 @@ class GrantsDelivery:
             jobs.extend(batch)
             if len(batch)<100:break
             page+=1
-        deploys=[job for job in jobs if job.get('name')==self.deploy_job]
-        if not deploys:raise ValueError('В pipeline ETL не найдено deploy-задание '+self.deploy_job+'. Укажите OBJECT_GRANTS_ETL_DEPLOY_JOB')
+        deploys=select_deploy_jobs(jobs,self.deploy_job)
+        delivery['deploy_job_names']=[job['name'] for job in deploys]
         if pipeline.get('status') in {'failed','canceled','skipped'}:raise ValueError('Pipeline ETL завершился без успеха: '+str(pipeline.get('status')))
         for job in deploys:
             status=job.get('status')
             if status in {'failed','canceled','skipped'}:raise ValueError('Deploy ETL не выполнен: '+str(status))
             if status=='manual':
                 self.git(etl,f"jobs/{job['id']}/play",method='POST')
-                delivery.update(stage='deploy',message='Запускаем deploy ETL');return
+                delivery.update(stage='deploy',message='Запускаем deploy ETL: '+job['name']);return
         if pipeline.get('status')!='success' or any(job.get('status')!='success' for job in deploys):
             delivery.update(stage='deploy',message='Ожидаем успешное завершение deploy ETL');return
         delivery['deploy_success']=True

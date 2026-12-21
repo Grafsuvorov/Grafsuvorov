@@ -1,0 +1,7 @@
+api/services/object_grants_delivery.py
+
+docker compose up -d --build api
+
+OBJECT_GRANTS_ETL_DEPLOY_JOB=deploy now also selects the only job in stage deploy.
+If the stage contains several jobs, specify the exact job name instead.
+Existing request: click «Продолжить применение» after updating.

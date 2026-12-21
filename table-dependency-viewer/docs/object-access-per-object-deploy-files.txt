@@ -1,0 +1,13 @@
+Обновить от корня проекта:
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+src/components/ObjectGrantsPage.jsx
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+У каждого объекта отдельные получатель и действие. Кнопка «Ещё получатель
+для этого объекта» добавляет строку для другой роли того же объекта.
+Все назначения попадают в одну задачу и MR. Несколько прав одного YAML
+объединяются, а не заменяют друг друга. Миграция БД не требуется.

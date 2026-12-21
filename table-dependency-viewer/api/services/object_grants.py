@@ -92,6 +92,34 @@ def access_action(action):
     return 'Предоставить доступ на чтение' if action=='grant' else 'Отозвать доступ на чтение'
 
 
+def change_target(change):
+    return change.get('target') or change['schema_name']+'.'+change['table_name']
+
+
+def plan_changes(plan):
+    if plan.get('changes'):return plan['changes']
+    targets=sorted({item['target'] for item in plan['files']})
+    return [dict(target=target,grantee=plan['grantee'],action=plan['action']) for target in targets]
+
+
+def issue_summary(plan):
+    changes=plan_changes(plan)
+    recipients={row['grantee'] for row in changes};actions={row['action'] for row in changes}
+    if len(recipients)==len(actions)==1:
+        action=next(iter(actions))
+        return f"{access_action(action)} {'для' if action=='grant' else 'у'} {next(iter(recipients))}"
+    return 'Изменить доступ на чтение к выбранным объектам'
+
+
+def file_change_lines(files):
+    lines=[]
+    for item in files:
+        for row in item.get('changes') or [item]:
+            line=change_target(row)+' · '+access_action(row['action']).lower()+' · '+row['grantee']
+            if line not in lines:lines.append(line)
+    return '\n'.join(lines)
+
+
 def publish(repo, operation, files, author, reason, issue=None):
     options={k:repo[k] for k in ('project','token','api_url','ssl_verify')}
     issue_id=str((issue or {}).get('issue_id') or '').upper()
@@ -119,18 +147,15 @@ def publish(repo, operation, files, author, reason, issue=None):
     opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':target},**options)
     mr=opened[0] if opened else _gitlab_json_request(path='merge_requests',method='POST',payload=dict(
         source_branch=branch,target_branch=target,title=((issue_id+': ' if issue_id else '')+'Доступ на чтение: '+reason)[:250],
-        description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+access_action(item['action']).lower()+' · '+item['grantee'] for item in files),remove_source_branch=True),**options)
+        description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+file_change_lines(files),remove_source_branch=True),**options)
     if not mr.get('web_url'):raise ValueError('GitLab не подтвердил создание MR; повторите с тем же номером операции')
     return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch=target)
 
 
 def issue_description(user, plan, result):
-    action=access_action(plan['action'])
-    targets=sorted({item['target'] for item in plan['files']})
-    lines=['## Изменение доступа к объектам',f"**Получатель:** `{plan['grantee']}`",
-           f'**Действие:** {action}',f'**Автор:** {user.email}',
-           '', '## Объекты']
-    lines.extend(f"- `{target}` — {action.lower()} для `{plan['grantee']}`." for target in targets)
+    changes=plan_changes(plan)
+    lines=['## Изменение доступа к объектам',f'**Автор:** {user.email}','','## Объекты и права']
+    lines.extend(f"- `{change_target(row)}` — {access_action(row['action']).lower()} для `{row['grantee']}`." for row in changes)
     lines.extend(['','## Причина',plan['reason']])
     if result['merge_requests']:lines.extend(['','## Merge requests'])
     for mr in result['merge_requests']:
@@ -189,25 +214,47 @@ class GrantChanges:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
             if not conn.execute(text('SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=:name'),dict(name=grantee)).scalar():
                 raise ValueError('Пользователь или роль не найдены в PROD Greenplum')
-    def preview(self, user, objects, grantee, action, reason, direction=""):
-        self.validate_role(grantee)
-        files={};repos={};sources={}
-        for obj in objects:
-            context=self.context(obj['schema_name'],obj['table_name'])
-            repos.update(context['repositories'])
+    def preview(self, user, objects=None, grantee=None, action=None, reason='', direction='', changes=None):
+        requested=changes if changes is not None else [{**obj,'grantee':grantee,'action':action} for obj in (objects or [])]
+        if not requested or len(requested)>60:raise ValueError('Добавьте от 1 до 60 строк прав')
+        normalized={}
+        for row in requested:
+            value={key:str(row.get(key) or '').strip() for key in ('schema_name','table_name','grantee','action')}
+            if not all(value.values()) or value['action'] not in {'grant','revoke'}:raise ValueError('Укажите объект, получателя и действие для каждой строки')
+            key=(value['schema_name'],value['table_name'],value['grantee'])
+            if key in normalized and normalized[key]['action']!=value['action']:
+                raise ValueError('Один получатель для одного объекта одновременно указан на предоставление и отзыв')
+            normalized[key]=value
+        requested=list(normalized.values())
+        for name in sorted({row['grantee'] for row in requested}):self.validate_role(name)
+        objects=list({(row['schema_name'],row['table_name']):{key:row[key] for key in ('schema_name','table_name')} for row in requested}.values())
+        if len(objects)>30:raise ValueError('За один запрос можно выбрать не более 30 объектов')
+        files={};repos={};sources={};contexts={}
+        for row in requested:
+            identity=(row['schema_name'],row['table_name'])
+            if identity not in contexts:contexts[identity]=self.context(*identity)
+            context=contexts[identity];repos.update(context['repositories'])
             for item in context['files']:
-                sources[(item['repository'],item['path'])]=hashlib.sha256(item['before'].encode()).hexdigest()
-                after=change_grants(item['before'],item['kind'],grantee,action)
-                if after==item['before']:continue
-                value={**item,'after':after,'target':obj['schema_name']+'.'+obj['table_name'],'action':action,'grantee':grantee}
                 key=(item['repository'],item['path'])
-                if key in files and files[key]['after']!=after:raise ValueError('Конфликт объектов в одном YAML')
-                files[key]=value
+                fingerprint=hashlib.sha256(item['before'].encode()).hexdigest()
+                if key in sources and sources[key]!=fingerprint:raise ValueError('Содержимое YAML изменилось при проверке')
+                sources[key]=fingerprint
+                current=files.get(key)
+                target=change_target(row)
+                if current and current['target']!=target:raise ValueError('Разные объекты указывают на один YAML')
+                before=current['after'] if current else item['before']
+                after=change_grants(before,item['kind'],row['grantee'],row['action'])
+                if after==before:continue
+                change={**row,'target':target}
+                if current:
+                    current['after']=after;current['changes'].append(change)
+                else:files[key]={**item,'after':after,'target':target,'changes':[change]}
+        files={key:value for key,value in files.items() if value['before']!=value['after']}
         if not files:raise ValueError('Изменений нет: выбранные права уже соответствуют запросу')
         operation=str(uuid4())
         plan=dict(files=list(files.values()),repositories={k:{x:y for x,y in v.items() if x!='token'} for k,v in repos.items()},
                   sources=[dict(repository=key[0],path=key[1],fingerprint=value) for key,value in sorted(sources.items())],
-                  objects=objects,grantee=grantee,action=action,reason=reason,direction=direction)
+                  objects=objects,changes=requested,grantee=grantee,action=action,reason=reason,direction=direction)
         with self.engine.begin() as conn:
             if not conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_grant_change_request'")).scalar():
                 conn.execute(text(DDL))
@@ -241,7 +288,7 @@ class GrantChanges:
         state='done'
         try:
             if not resume_only:
-                self.validate_role(plan['grantee'])
+                for name in sorted({row['grantee'] for row in plan_changes(plan)}):self.validate_role(name)
                 contexts=[self.context(obj['schema_name'],obj['table_name']) for obj in plan['objects']]
                 repos={k:v for ctx in contexts for k,v in ctx['repositories'].items()}
                 if {k:{x:y for x,y in v.items() if x!='token'} for k,v in repos.items()}!=plan['repositories']:

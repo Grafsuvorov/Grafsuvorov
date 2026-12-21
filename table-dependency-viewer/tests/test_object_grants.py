@@ -136,7 +136,7 @@ class GrantsTests(unittest.TestCase):
         self.assertNotIn('релиз',description.lower())
         self.assertNotIn('**Операция:**',description)
         self.assertNotIn(operation,description)
-        self.assertIn('Предоставить доступ на чтение',description)
+        self.assertIn('предоставить доступ на чтение',description)
         self.assertEqual(result['issue']['issue_id'],'DWH-100')
         self.assertEqual(self.service.status(self.user,operation)['result']['issue']['issue_id'],'DWH-100')
 

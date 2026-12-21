@@ -2,18 +2,29 @@ import logging
 from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Query
-from pydantic import BaseModel,Field
+from pydantic import BaseModel,Field,model_validator
 
 class ObjectRef(BaseModel):
     schema_name:str=Field(min_length=1,max_length=128)
     table_name:str=Field(min_length=1,max_length=500)
     class Config:extra='forbid'
-class Preview(BaseModel):
-    objects:list[ObjectRef]=Field(min_length=1,max_length=30)
+class AccessChange(ObjectRef):
     grantee:str=Field(min_length=1,max_length=500)
     action:Literal['grant','revoke']
+class Preview(BaseModel):
+    objects:list[ObjectRef]|None=Field(None,min_length=1,max_length=30)
+    grantee:str|None=Field(None,min_length=1,max_length=500)
+    action:Literal['grant','revoke']|None=None
+    changes:list[AccessChange]|None=Field(None,min_length=1,max_length=60)
     reason:str=Field(min_length=5,max_length=500)
     direction:str=Field(min_length=1,max_length=500)
+    @model_validator(mode='after')
+    def one_format(self):
+        legacy=(self.objects,self.grantee,self.action)
+        if self.changes is not None:
+            if any(value is not None for value in legacy):raise ValueError('Передайте отдельные строки changes без общих объектов/получателя/действия')
+        elif any(value is None for value in legacy):raise ValueError('Укажите объект, получателя и действие для каждой строки')
+        return self
     class Config:extra='forbid'
 class Apply(BaseModel):
     operation_id:UUID
@@ -37,8 +48,11 @@ def build_grants_router(get_user,get_service):
     @router.post('/preview')
     def preview(payload:Preview,request:Request):
         user=get_user(request)
-        if len(payload.reason.strip())<5 or not payload.grantee.strip() or not payload.direction.strip():raise HTTPException(400,'Укажите роль, направление и описание')
-        return run(lambda:get_service().preview(user,[obj.model_dump() for obj in payload.objects],payload.grantee.strip(),payload.action,payload.reason.strip(),payload.direction.strip()))
+        if len(payload.reason.strip())<5 or not payload.direction.strip():raise HTTPException(400,'Укажите направление и описание')
+        changes=[row.model_dump() for row in payload.changes] if payload.changes is not None else None
+        return run(lambda:get_service().preview(user,
+            [obj.model_dump() for obj in payload.objects] if payload.objects else None,
+            payload.grantee,payload.action,payload.reason.strip(),payload.direction.strip(),changes=changes))
     @router.post('/apply')
     def apply(payload:Apply,request:Request):
         user=get_user(request);return run(lambda:get_service().apply(user,str(payload.operation_id)))

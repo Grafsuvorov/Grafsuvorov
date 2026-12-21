@@ -1,0 +1,14 @@
+Обновить от корня проекта:
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+src/components/ObjectGrantsPage.jsx
+
+После завершения активных Prototype Review:
+docker compose up -d --build api frontend
+
+Если YAML объекта существует в dbt, права обновляются и в dbt,
+даже если on_dbt=false. MR в каждом проекте содержит только изменения grants.
+Номер запроса из описания задачи убран.
+Формулировки: «Предоставить доступ на чтение» / «Отозвать доступ на чтение».
+Миграция БД не требуется. Постройте новый diff перед созданием задачи.

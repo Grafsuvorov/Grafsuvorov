@@ -15282,14 +15282,14 @@ def _object_grants_context(schema, table):
     etl=etl_repository(fallback_project=GITLAB_PROJECT,token=GITLAB_TOKEN,
         api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY))
     found=None
-    if dbt['project'] and dbt['token'] and (not names or any(lookup(name) for name in names)):
+    if dbt['project'] and dbt['token']:
         repository=MetadataRepository(ref=dbt['target_branch'],**{k:dbt[k] for k in ('project','token','api_url','ssl_verify')})
         found=repository.find(schema,table)
         if found and not names:
             names=source_load_entity_names((found['registry'].get('relation') or {}).get('entity') or [])
     if not names:raise ValueError('Не найдены сущности объекта; заполните metadata в ETL/dbt')
     repositories,files={},[]
-    if any(lookup(name) for name in names):
+    if found or any(lookup(name) for name in names):
         if not found:raise ValueError('Не найден dbt YAML в ветке '+dbt['target_branch']+' для '+schema+'.'+table)
         repositories['dbt']=dbt
         canonical={found['path']:found['content']}
@@ -15312,15 +15312,15 @@ def _object_grants_context(schema, table):
 
 
 def _object_grants_issue(user, plan, result):
-    from .services.object_grants import issue_description
+    from .services.object_grants import issue_description, access_action
     deps=_prototype_issue_workflow_dependencies()
-    action='Выдать' if plan['action']=='grant' else 'Отозвать'
+    action=access_action(plan['action'])
     issue=create_ytrack_issue(
         base_url=deps.youtrack_url,project_id=deps.youtrack_project_id,project=deps.youtrack_project,
         token=deps.youtrack_token,queue=deps.youtrack_queue,issue_type=deps.youtrack_issue_type,
         ssl_verify=deps.youtrack_ssl_verify,
         direction=plan.get('direction') or None,direction_field_name=deps.direction_field_name,
-        summary=f"{action} SELECT для {plan['grantee']}",description=issue_description(user,plan,result),
+        summary=f"{action} {'для' if plan['action']=='grant' else 'у'} {plan['grantee']}",description=issue_description(user,plan,result),
         default_estimate_minutes=deps.default_estimate_minutes,estimate_field_name=deps.estimate_field_name,
         card_type_field_name=deps.card_type_field_name,card_type_value=deps.card_type_value,
         assignee_field_name=deps.assignee_field_name,assignee_query=user.email,

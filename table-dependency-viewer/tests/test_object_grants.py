@@ -134,6 +134,9 @@ class GrantsTests(unittest.TestCase):
         for value in ('dm.orders','person','SELECT','https://git/dbt/1','https://git/etl/1','Заявка на SELECT'):
             self.assertIn(value,description)
         self.assertNotIn('релиз',description.lower())
+        self.assertNotIn('**Операция:**',description)
+        self.assertNotIn(operation,description)
+        self.assertIn('Предоставить доступ на чтение',description)
         self.assertEqual(result['issue']['issue_id'],'DWH-100')
         self.assertEqual(self.service.status(self.user,operation)['result']['issue']['issue_id'],'DWH-100')
 
@@ -254,7 +257,13 @@ class GrantsOwnershipTests(unittest.TestCase):
                 self.assertTrue(all(repo['target_branch']=='main' for repo in context['repositories'].values()))
                 self.assertEqual(namespace['_prototype_gitlab_file_content'].call_args.kwargs['ref'],'main')
             with db.engine.begin() as conn:conn.exec_driver_sql("UPDATE tech_etl.dbt_entities_meta SET on_dbt=0")
-            self.assertEqual(set(helper('dm','orders')['repositories']),{'etl'})
+            with patch('api.services.dbt_metadata_layout.file_content',side_effect=git.content),patch('api.services.dbt_metadata_layout._gitlab_json_request',side_effect=git.request):
+                context=helper('dm','orders')
+                self.assertEqual(set(context['repositories']),{'etl','dbt'})
+                self.assertEqual(len([f for f in context['files'] if f['kind']=='dbt']),1)
+            empty=Git({})
+            with patch('api.services.dbt_metadata_layout.file_content',side_effect=empty.content),patch('api.services.dbt_metadata_layout._gitlab_json_request',side_effect=empty.request):
+                self.assertEqual(set(helper('dm','orders')['repositories']),{'etl'})
         finally:db.close()
 
     def test_prototype_review_preserves_existing_relation_grants(self):
@@ -282,7 +291,7 @@ class GrantsTaskIntegrationTests(unittest.TestCase):
         issue=function(SimpleNamespace(email='author@example.com'),plan,result)
         self.assertEqual(issue['issue_id'],'DWH-100')
         options=create.call_args.kwargs
-        self.assertIn('Отозвать SELECT',options['summary'])
+        self.assertIn('Отозвать доступ на чтение',options['summary'])
         self.assertIn('dm.orders',options['description'])
         self.assertIn('https://git/mr/1',options['description'])
         self.assertNotIn('release_date',options)

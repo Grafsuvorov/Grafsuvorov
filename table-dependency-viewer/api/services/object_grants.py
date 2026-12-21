@@ -88,6 +88,10 @@ def replace_grants_block(content, kind, result):
     return prefix+('' if not prefix or prefix.endswith('\n') else '\n')+block+content[position:]
 
 
+def access_action(action):
+    return 'Предоставить доступ на чтение' if action=='grant' else 'Отозвать доступ на чтение'
+
+
 def publish(repo, operation, files, author, reason, issue=None):
     options={k:repo[k] for k in ('project','token','api_url','ssl_verify')}
     issue_id=str((issue or {}).get('issue_id') or '').upper()
@@ -107,26 +111,26 @@ def publish(repo, operation, files, author, reason, issue=None):
         if not meta.get('last_commit_id') or body!=current:raise ValueError('Ревизия файла изменилась: '+item['path'])
         actions.append(dict(action='update',file_path=item['path'],content=item['after'],last_commit_id=meta['last_commit_id']))
     if actions:
-        payload=dict(branch=branch,commit_message=(issue_id+': ' if issue_id else '')+'SELECT: '+reason,actions=actions)
+        payload=dict(branch=branch,commit_message=(issue_id+': ' if issue_id else '')+'Доступ на чтение: '+reason,actions=actions)
         if not exists:payload['start_branch']=target
         _gitlab_json_request(path='repository/commits',method='POST',payload=payload,**options)
     if not actions and not exists:
         return dict(project=repo['project'],mr_url=None,branch=None,target_branch=target,status='unchanged')
     opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':target},**options)
     mr=opened[0] if opened else _gitlab_json_request(path='merge_requests',method='POST',payload=dict(
-        source_branch=branch,target_branch=target,title=((issue_id+': ' if issue_id else '')+'SELECT: '+reason)[:250],
-        description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+item['action']+' SELECT · '+item['grantee'] for item in files),remove_source_branch=True),**options)
+        source_branch=branch,target_branch=target,title=((issue_id+': ' if issue_id else '')+'Доступ на чтение: '+reason)[:250],
+        description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+'\n'.join(item['target']+' · '+access_action(item['action']).lower()+' · '+item['grantee'] for item in files),remove_source_branch=True),**options)
     if not mr.get('web_url'):raise ValueError('GitLab не подтвердил создание MR; повторите с тем же номером операции')
     return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch=target)
 
 
 def issue_description(user, plan, result):
-    action='Выдать' if plan['action']=='grant' else 'Отозвать'
+    action=access_action(plan['action'])
     targets=sorted({item['target'] for item in plan['files']})
     lines=['## Изменение доступа к объектам',f"**Получатель:** `{plan['grantee']}`",
-           f'**Действие:** {action} SELECT',f'**Автор:** {user.email}',
-           f"**Операция:** `{result['operation_id']}`",'', '## Объекты']
-    lines.extend(f"- `{target}` — {action.lower()} SELECT для `{plan['grantee']}`." for target in targets)
+           f'**Действие:** {action}',f'**Автор:** {user.email}',
+           '', '## Объекты']
+    lines.extend(f"- `{target}` — {action.lower()} для `{plan['grantee']}`." for target in targets)
     lines.extend(['','## Причина',plan['reason']])
     if result['merge_requests']:lines.extend(['','## Merge requests'])
     for mr in result['merge_requests']:
@@ -213,7 +217,7 @@ class GrantChanges:
     def status(self, user, operation):
         with self.engine.connect() as conn:
             row=conn.execute(text('SELECT actor,state,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
-        if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
+        if not row or row['actor']!=user.email:raise ValueError('Запрос не найден для вашего пользователя')
         result=json.loads(row['result']) if row['result'] else None
         return dict(operation_id=operation,state=row['state'],result=result,
                     task_pending=bool(self.create_issue and row['state']=='done' and not (result or {}).get('issue')),
@@ -223,13 +227,13 @@ class GrantChanges:
             conn.execute(text("SET LOCAL lock_timeout='3s'"))
             conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
             row=conn.execute(text("SELECT *,created_at < now()-interval '20 minutes' AS expired FROM tech_etl.app_grant_change_request WHERE id=:id"),dict(id=operation)).mappings().first()
-            if not row or row['actor']!=user.email:raise ValueError('Операция не найдена для вашего пользователя')
+            if not row or row['actor']!=user.email:raise ValueError('Запрос не найден для вашего пользователя')
             previous=json.loads(row['result']) if row['result'] else {}
             resume_only=bool(row['state']=='done' and ((self.create_issue and not previous.get('issue'))
                 or (self.update_issue and previous.get('issue_update_error'))))
             if row['state']=='done' and not resume_only:return previous
             if not resume_only and row['state'] not in {'previewed','partial','issue_rejected'}:
-                raise ValueError('Операция выполняется; проверьте её статус и задачу YouTrack')
+                raise ValueError('Запрос уже выполняется; проверьте задачу в YouTrack')
             if row['state']=='previewed' and row['expired']:raise ValueError('Предпросмотр устарел; выполните его заново')
             plan=json.loads(row['plan']);result=previous or dict(operation_id=operation,merge_requests=[])
             conn.execute(text("UPDATE tech_etl.app_grant_change_request SET state='processing' WHERE id=:id"),dict(id=operation))
@@ -285,7 +289,7 @@ class GrantChanges:
                 result['error']='Роль, metadata или настройки изменились либо недоступны. Выполните новый предпросмотр; созданная задача и MR сохранены'
                 result['state']='invalid';state='invalid'
             else:
-                result['error']='Не все MR опубликованы. Повторите с тем же номером операции; созданная задача и MR сохранены'
+                result['error']='Не все MR опубликованы. Нажмите «Повторить публикацию MR»; созданная задача сохранена'
                 state='partial'
         if result.get('issue') and self.update_issue:
             try:

@@ -27,7 +27,7 @@ def build_grants_router(get_user,get_service):
         except ValueError as error:raise HTTPException(400,str(error)) from error
         except Exception:
             logging.getLogger('uvicorn.error').exception('[GRANTS] request failed')
-            raise HTTPException(503,'Не удалось выполнить операцию; сохраните её номер для проверки статуса') from None
+            raise HTTPException(503,'Не удалось выполнить запрос; проверьте задачу перед повторным созданием') from None
     @router.get('/objects')
     def objects(request:Request,search:str=Query('',max_length=150)):
         get_user(request);return run(lambda:get_service().objects(search))

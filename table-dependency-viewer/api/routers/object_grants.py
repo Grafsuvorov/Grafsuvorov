@@ -1,7 +1,7 @@
 import logging
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, HTTPException, Request, Query
+from fastapi import APIRouter, HTTPException, Request, Query, BackgroundTasks
 from pydantic import BaseModel,Field,model_validator
 
 class ObjectRef(BaseModel):
@@ -45,6 +45,9 @@ def build_grants_router(get_user,get_service):
     @router.get('/roles')
     def roles(request:Request,search:str=Query('',max_length=150)):
         get_user(request);return run(lambda:get_service().roles(search))
+    @router.get('/current')
+    def current(request:Request,schema_name:str=Query(min_length=1,max_length=128),table_name:str=Query(min_length=1,max_length=500)):
+        get_user(request);return run(lambda:get_service().current_grants(schema_name,table_name))
     @router.post('/preview')
     def preview(payload:Preview,request:Request):
         user=get_user(request)
@@ -54,8 +57,19 @@ def build_grants_router(get_user,get_service):
             [obj.model_dump() for obj in payload.objects] if payload.objects else None,
             payload.grantee,payload.action,payload.reason.strip(),payload.direction.strip(),changes=changes))
     @router.post('/apply')
-    def apply(payload:Apply,request:Request):
-        user=get_user(request);return run(lambda:get_service().apply(user,str(payload.operation_id)))
+    def apply(payload:Apply,request:Request,background_tasks:BackgroundTasks):
+        user=get_user(request);service=get_service();operation=str(payload.operation_id)
+        result=run(lambda:service.apply(user,operation))
+        if service.delivery and (result.get('delivery') or {}).get('stage')=='queued':
+            background_tasks.add_task(service.deliver,user,operation)
+        return result
+    @router.post('/deliver')
+    def deliver(payload:Apply,request:Request,background_tasks:BackgroundTasks):
+        user=get_user(request);service=get_service();operation=str(payload.operation_id)
+        status=run(lambda:service.status(user,operation))
+        if status['state']!='done':raise HTTPException(400,'Сначала завершите создание задачи и MR')
+        if service.delivery:background_tasks.add_task(service.deliver,user,operation)
+        return status
     @router.get('/requests/{operation_id}')
     def status(operation_id:UUID,request:Request):
         user=get_user(request);return run(lambda:get_service().status(user,str(operation_id)))

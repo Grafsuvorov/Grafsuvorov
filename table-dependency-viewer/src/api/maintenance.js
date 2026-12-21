@@ -26,9 +26,11 @@ export function supportOperationId() {
 }
 
 export const objectGrantsApi = {
+  current: object => apiClient.get('/api/object-grants/current',{params:object}),
   objects: search => apiClient.get('/api/object-grants/objects',{params:{search}}),
   roles: search => apiClient.get('/api/object-grants/roles',{params:{search}}),
   preview: body => apiClient.post('/api/object-grants/preview',body),
   apply: operation_id => apiClient.post('/api/object-grants/apply',{operation_id}),
   status: id => apiClient.get(`/api/object-grants/requests/${encodeURIComponent(id)}`),
+  deliver: operation_id => apiClient.post('/api/object-grants/deliver',{operation_id}),
 };

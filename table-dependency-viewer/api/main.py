@@ -15336,7 +15336,40 @@ def _object_grants_update_issue(user, plan, result):
 
 def _object_grants_service():
     return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,
-        _object_grants_update_issue)
+        _object_grants_update_issue,_object_grants_delivery)
+
+
+def _object_grants_delivery(plan, result):
+    from .services.object_grants_delivery import delivery_settings
+    from .services.object_grants_repository import etl_repository
+    from .services.prototype_review import _normalize_bool
+    repositories=dict(etl=etl_repository(fallback_project=GITLAB_PROJECT,token=GITLAB_TOKEN,
+        api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY)),
+        dbt=dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
+            api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),
+            target_branch=os.getenv('OBJECT_GRANTS_DBT_BRANCH','').strip() or DBT_GITLAB_TARGET_BRANCH or 'main'))
+    delivery_settings(repositories,AIRFLOW_DEV_BASE_URL,AIRFLOW_DEV_USERNAME,AIRFLOW_DEV_PASSWORD)(plan,result)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))
+
+
+@app.on_event('startup')
+def resume_object_grants_delivery():
+    def resume():
+        from types import SimpleNamespace
+        try:
+            service=_object_grants_service()
+            with service.engine.begin() as conn:
+                conn.execute(text("SET LOCAL statement_timeout='10s'"))
+                exists=conn.execute(text("SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname='tech_etl' AND tablename='app_grant_change_request'")).scalar()
+                if not exists:return
+                rows=conn.execute(text("SELECT id,actor,result FROM tech_etl.app_grant_change_request WHERE state='done' AND result IS NOT NULL")).mappings().all()
+            for row in rows:
+                result=json.loads(row['result'])
+                if (result.get('delivery') or {}).get('stage') in {'queued','merge','deploy','dag'}:
+                    threading.Thread(target=service.deliver,args=(SimpleNamespace(email=row['actor']),row['id']),
+                        name='grants-resume-'+row['id'][:8],daemon=True).start()
+        except Exception:
+            logging.getLogger('uvicorn.error').exception('[GRANTS] could not resume delivery')
+    threading.Thread(target=resume,name='grants-resume',daemon=True).start()

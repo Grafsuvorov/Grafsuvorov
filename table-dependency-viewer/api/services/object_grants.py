@@ -129,7 +129,7 @@ def publish(repo, operation, files, author, reason, issue=None):
     exists=resource_exists(path='repository/branches/'+quote(branch,safe=''),**options)
     target=repo['target_branch']
     ref=branch if exists else target
-    actions=[]
+    actions=[];commit_sha=None
     for item in files:
         current=file_content(file_path=item['path'],ref=ref,**options)
         if current==item['after']:continue
@@ -141,7 +141,8 @@ def publish(repo, operation, files, author, reason, issue=None):
     if actions:
         payload=dict(branch=branch,commit_message=(issue_id+': ' if issue_id else '')+'Доступ на чтение: '+reason,actions=actions)
         if not exists:payload['start_branch']=target
-        _gitlab_json_request(path='repository/commits',method='POST',payload=payload,**options)
+        commit=_gitlab_json_request(path='repository/commits',method='POST',payload=payload,**options)
+        commit_sha=commit.get('id')
     if not actions and not exists:
         return dict(project=repo['project'],mr_url=None,branch=None,target_branch=target,status='unchanged')
     opened=_gitlab_json_request(path='merge_requests',query={'state':'opened','source_branch':branch,'target_branch':target},**options)
@@ -149,7 +150,8 @@ def publish(repo, operation, files, author, reason, issue=None):
         source_branch=branch,target_branch=target,title=((issue_id+': ' if issue_id else '')+'Доступ на чтение: '+reason)[:250],
         description=((f"Задача: [{issue_id}]({issue['link']})\n\n" if issue.get('link') else f'Задача: {issue_id}\n\n') if issue else '')+'Автор: '+author+'\n\n'+reason+'\n\n'+file_change_lines(files),remove_source_branch=True),**options)
     if not mr.get('web_url'):raise ValueError('GitLab не подтвердил создание MR; повторите с тем же номером операции')
-    return dict(project=repo['project'],mr_url=mr.get('web_url'),branch=branch,target_branch=target)
+    return dict(project=repo['project'],mr_url=mr.get('web_url'),mr_iid=mr.get('iid'),
+        sha=commit_sha or mr.get('sha') or (mr.get('diff_refs') or {}).get('head_sha'),branch=branch,target_branch=target)
 
 
 def issue_description(user, plan, result):
@@ -194,8 +196,25 @@ def update_issue_description(*, base_url, token, ssl_verify, issue_id, descripti
 
 
 class GrantChanges:
-    def __init__(self, engine, context, create_issue=None, update_issue=None):
+    def __init__(self, engine, context, create_issue=None, update_issue=None, delivery=None):
         self.engine,self.context,self.create_issue,self.update_issue=engine,context,create_issue,update_issue
+        self.delivery=delivery
+    def current_grants(self, schema_name, table_name):
+        context=self.context(schema_name,table_name)
+        entries={}
+        for item in context['files']:
+            data=yaml.safe_load(item['before']) or {}
+            target=data.get('relation') if item['kind']=='dbt' else data
+            for grant in (target or {}).get('grants') or []:
+                name=grant.get('grantee')
+                if not name:continue
+                raw=grant.get('privs' if item['kind']=='dbt' else 'privileges') or []
+                privileges=[value.strip().upper() for value in raw.split(',')] if isinstance(raw,str) else [str(value).upper() for value in raw]
+                entry=entries.setdefault(name,dict(grantee=name,privileges=set(),repositories=set()))
+                entry['privileges'].update(privileges);entry['repositories'].add(item['repository'])
+        return dict(schema_name=schema_name,table_name=table_name,source='yaml',items=[
+            dict(grantee=name,privileges=sorted(entry['privileges']),repositories=sorted(entry['repositories']))
+            for name,entry in sorted(entries.items())])
     def objects(self, search):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL statement_timeout='10s'"))
@@ -345,9 +364,47 @@ class GrantChanges:
             except Exception:
                 logging.getLogger('uvicorn.error').exception('[GRANTS] issue links update failed operation=%s',operation)
                 result['issue_update_error']='Задача и MR сохранены; не удалось обновить ссылки в задаче'
+        if state=='done' and self.delivery and not result.get('delivery'):
+            result['delivery']=dict(stage='queued',message='MR созданы. Готовим мердж и deploy ETL')
         self.save(operation,state,result)
         if state=='done' and result.get('issue_update_error'):result={**result,'state':'links_pending'}
         return result
+    def deliver_step(self, user, operation):
+        """Serialize and persist one delivery step, including retries after a worker restart."""
+        if not self.delivery:raise ValueError('Автоматическое применение прав не настроено')
+        with self.engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout='3s'"))
+            conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
+            row=conn.execute(text('SELECT actor,state,plan,result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
+            if not row or row['actor']!=user.email:raise ValueError('Запрос не найден для вашего пользователя')
+            if row['state']!='done':raise ValueError('Сначала завершите создание задачи и всех MR')
+            plan=json.loads(row['plan']);result=json.loads(row['result'])
+            if (result.get('delivery') or {}).get('stage')=='done':return result
+            try:self.delivery(plan,result)
+            except Exception as exc:
+                logging.getLogger('uvicorn.error').exception('[GRANTS] delivery failed operation=%s',operation)
+                result.setdefault('delivery',{}).update(stage='failed',message=str(exc))
+            conn.execute(text('UPDATE tech_etl.app_grant_change_request SET result=:result WHERE id=:id'),dict(id=operation,result=encode(result)))
+        return result
+    def deliver(self, user, operation, timeout=3600, interval=5):
+        import time
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            try:result=self.deliver_step(user,operation)
+            except Exception:
+                logging.getLogger('uvicorn.error').exception('[GRANTS] delivery step will retry operation=%s',operation)
+                time.sleep(interval)
+                continue
+            if result.get('delivery',{}).get('stage') in {'done','failed'}:return
+            time.sleep(interval)
+        # Keep the durable checkpoint; the UI can resume without a new issue or MR.
+        with self.engine.begin() as conn:
+            conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
+            row=conn.execute(text('SELECT result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
+            result=json.loads(row['result'])
+            if result.get('delivery',{}).get('stage') not in {'done','failed'}:
+                result['delivery'].update(stage='paused',message='Ожидание заняло больше часа. Можно продолжить с сохранённого этапа')
+                conn.execute(text('UPDATE tech_etl.app_grant_change_request SET result=:result WHERE id=:id'),dict(id=operation,result=encode(result)))
     def save(self, operation, state, result):
         with self.engine.begin() as conn:
             conn.execute(text('UPDATE tech_etl.app_grant_change_request SET state=:state,result=:result WHERE id=:id'),dict(id=operation,state=state,result=encode(result)))

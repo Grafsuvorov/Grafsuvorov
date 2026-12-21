@@ -1,0 +1,16 @@
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+api/services/object_grants_delivery.py
+src/api/maintenance.js
+src/components/ObjectGrantsPage.jsx
+src/style/maintenance.css
+
+Environment (.env):
+OBJECT_GRANTS_ETL_DEPLOY_JOB=deploy
+# Replace deploy with the exact ETL GitLab manual job name.
+# Airflow: uses existing AIRFLOW_DEV_* settings for the ClickHouse load page.
+# Optional separate connection: OBJECT_GRANTS_AIRFLOW_URL / USERNAME / PASSWORD.
+
+Restart only after active Prototype Reviews have finished:
+docker compose up -d --build api frontend

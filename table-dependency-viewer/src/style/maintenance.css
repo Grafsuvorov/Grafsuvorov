@@ -30,3 +30,10 @@
 .maintenance-page a{color:#7dd3fc;text-decoration-color:#7dd3fc66;text-underline-offset:3px}.maintenance-page a:hover{color:#bae6fd}
 
 .support-extra-roles{display:grid;gap:12px}.support-role-row{display:flex;align-items:end;gap:12px}.support-role-row>label{flex:1;min-width:0}.support-extra-roles>button{justify-self:start}.support-extra-roles>small{color:var(--muted-text,#94a3b8)}
+.access-current { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-color, #ffffff26); }
+.access-current-note { opacity: .72; font-size: .88rem; }
+.access-current-list { list-style: none; padding: 0; margin: 0; }
+.access-current-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; }
+.access-current-list li div { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.access-current-list li span { opacity: .75; font-size: .88rem; }
+@media (max-width: 540px) { .access-current-list li { align-items: flex-start; flex-wrap: wrap; } }

@@ -157,9 +157,9 @@ class GrantsDelivery:
             message=completed if run.get('state')=='success' else 'DAG применения прав запущен; ожидаем завершение')
 
 
-def delivery_settings(repositories):
+def delivery_settings(repositories, *, airflow_url, username, password):
     return GrantsDelivery(repositories,
-        airflow_url=os.getenv('OBJECT_GRANTS_AIRFLOW_URL','').strip() or os.getenv('AIRFLOW_PROD_BASE_URL','').strip(),
-        username=os.getenv('OBJECT_GRANTS_AIRFLOW_USERNAME','').strip() or os.getenv('AIRFLOW_PROD_USERNAME','').strip(),
-        password=os.getenv('OBJECT_GRANTS_AIRFLOW_PASSWORD','') or os.getenv('AIRFLOW_PROD_PASSWORD',''),
+        airflow_url=os.getenv('OBJECT_GRANTS_AIRFLOW_URL','').strip() or airflow_url.strip(),
+        username=os.getenv('OBJECT_GRANTS_AIRFLOW_USERNAME','').strip() or username.strip(),
+        password=os.getenv('OBJECT_GRANTS_AIRFLOW_PASSWORD','') or password,
         deploy_job=os.getenv('OBJECT_GRANTS_ETL_DEPLOY_JOB','deploy'))

@@ -56,8 +56,10 @@ class GrantsDelivery:
             delivery.update(stage='done',message='MR dbt оставлен для ручного мерджа. Изменений для deploy ETL нет')
             return
         # Validate deployment configuration before accepting any MR.
-        if not self.airflow_url or not self.deploy_job:
-            raise ValueError('Настройте Airflow и OBJECT_GRANTS_ETL_DEPLOY_JOB перед применением прав')
+        if not self.airflow_url:
+            raise ValueError('Настройте Airflow PROD: укажите AIRFLOW_PROD_BASE_URL или OBJECT_GRANTS_AIRFLOW_URL перед применением прав')
+        if not self.deploy_job:
+            raise ValueError('Укажите OBJECT_GRANTS_ETL_DEPLOY_JOB перед применением прав')
         if not etl or not etl.get('token'):raise ValueError('Не настроен проект ETL для deploy')
         for key,saved in plan['repositories'].items():
             if key!='etl':continue
@@ -155,9 +157,9 @@ class GrantsDelivery:
             message=completed if run.get('state')=='success' else 'DAG применения прав запущен; ожидаем завершение')
 
 
-def delivery_settings(repositories, airflow_url, username, password):
+def delivery_settings(repositories):
     return GrantsDelivery(repositories,
-        airflow_url=os.getenv('OBJECT_GRANTS_AIRFLOW_URL','').strip() or airflow_url,
-        username=os.getenv('OBJECT_GRANTS_AIRFLOW_USERNAME','').strip() or username,
-        password=os.getenv('OBJECT_GRANTS_AIRFLOW_PASSWORD','') or password,
+        airflow_url=os.getenv('OBJECT_GRANTS_AIRFLOW_URL','').strip() or os.getenv('AIRFLOW_PROD_BASE_URL','').strip(),
+        username=os.getenv('OBJECT_GRANTS_AIRFLOW_USERNAME','').strip() or os.getenv('AIRFLOW_PROD_USERNAME','').strip(),
+        password=os.getenv('OBJECT_GRANTS_AIRFLOW_PASSWORD','') or os.getenv('AIRFLOW_PROD_PASSWORD',''),
         deploy_job=os.getenv('OBJECT_GRANTS_ETL_DEPLOY_JOB','deploy'))

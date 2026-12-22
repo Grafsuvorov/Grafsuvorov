@@ -1,0 +1,13 @@
+api/main.py
+api/services/object_grants_delivery.py
+
+Add to server .env (real PROD Airflow address and credentials):
+AIRFLOW_PROD_BASE_URL=
+AIRFLOW_PROD_USERNAME=
+AIRFLOW_PROD_PASSWORD=
+
+Existing OBJECT_GRANTS_AIRFLOW_* overrides have priority; remove or update them if set to DEV.
+
+docker compose up -d --build api
+
+Then click «Продолжить применение» for the existing request.

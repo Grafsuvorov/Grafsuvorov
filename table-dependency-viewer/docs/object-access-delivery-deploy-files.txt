@@ -9,7 +9,7 @@ src/style/maintenance.css
 Environment (.env):
 OBJECT_GRANTS_ETL_DEPLOY_JOB=deploy
 # Replace deploy with the exact ETL GitLab manual job name.
-# Airflow: uses existing AIRFLOW_DEV_* settings for the ClickHouse load page.
+# Airflow PROD: AIRFLOW_PROD_BASE_URL / AIRFLOW_PROD_USERNAME / AIRFLOW_PROD_PASSWORD.
 # Optional separate connection: OBJECT_GRANTS_AIRFLOW_URL / USERNAME / PASSWORD.
 
 Restart only after active Prototype Reviews have finished:

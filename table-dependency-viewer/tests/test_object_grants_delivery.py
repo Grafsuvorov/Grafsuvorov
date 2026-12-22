@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -10,6 +11,28 @@ from api.services.object_grants_delivery import GrantsDelivery
 from api.services import object_grants_delivery as module
 from api.routers.object_grants import build_grants_router
 import test_object_grants as fixtures
+
+
+class ProductionAirflowSettingsTests(unittest.TestCase):
+    def test_prod_connection_used_without_development_fallback(self):
+        with patch.dict(os.environ,dict(AIRFLOW_PROD_BASE_URL='https://airflow-prod',AIRFLOW_PROD_USERNAME='prod-user',
+            AIRFLOW_PROD_PASSWORD='prod-password',AIRFLOW_DEV_BASE_URL='https://airflow-dev',
+            AIRFLOW_DEV_USERNAME='dev-user',AIRFLOW_DEV_PASSWORD='dev-password'),clear=True):
+            delivery=module.delivery_settings({})
+        self.assertEqual((delivery.airflow_url,delivery.username,delivery.password),
+            ('https://airflow-prod','prod-user','prod-password'))
+    def test_missing_production_settings_never_uses_dev(self):
+        with patch.dict(os.environ,dict(AIRFLOW_DEV_BASE_URL='https://airflow-dev',
+            AIRFLOW_DEV_USERNAME='dev-user',AIRFLOW_DEV_PASSWORD='dev-password'),clear=True):
+            delivery=module.delivery_settings({})
+        self.assertEqual((delivery.airflow_url,delivery.username,delivery.password),('','',''))
+    def test_grants_specific_connection_override_preserved(self):
+        with patch.dict(os.environ,dict(AIRFLOW_PROD_BASE_URL='https://airflow-prod',AIRFLOW_PROD_USERNAME='prod-user',
+            AIRFLOW_PROD_PASSWORD='prod-password',OBJECT_GRANTS_AIRFLOW_URL='https://grants-prod',
+            OBJECT_GRANTS_AIRFLOW_USERNAME='grants-user',OBJECT_GRANTS_AIRFLOW_PASSWORD='grants-password'),clear=True):
+            delivery=module.delivery_settings({})
+        self.assertEqual((delivery.airflow_url,delivery.username,delivery.password),
+            ('https://grants-prod','grants-user','grants-password'))
 
 
 class DeliveryTests(unittest.TestCase):

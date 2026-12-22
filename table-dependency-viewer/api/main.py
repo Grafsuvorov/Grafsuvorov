@@ -15348,7 +15348,7 @@ def _object_grants_delivery(plan, result):
         dbt=dict(project=_parse_gitlab_project(DBT_GITLAB_PROJECT),token=DBT_GITLAB_TOKEN,
             api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),
             target_branch=os.getenv('OBJECT_GRANTS_DBT_BRANCH','').strip() or DBT_GITLAB_TARGET_BRANCH or 'main'))
-    delivery_settings(repositories,AIRFLOW_DEV_BASE_URL,AIRFLOW_DEV_USERNAME,AIRFLOW_DEV_PASSWORD)(plan,result)
+    delivery_settings(repositories)(plan,result)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

@@ -20,11 +20,12 @@ def select_deploy_jobs(jobs, selector):
 
 
 class GrantsDelivery:
-    def __init__(self, repositories, *, airflow_url, username, password, deploy_job='deploy'):
+    def __init__(self, repositories, *, airflow_url, username, password, deploy_job='deploy', issue_progress=None):
         self.repositories=repositories
         self.airflow_url=airflow_url.rstrip('/')
         self.username,self.password=username,password
         self.deploy_job=deploy_job.strip()
+        self.issue_progress=issue_progress
 
     def git(self, repo, path, **kwargs):
         return _gitlab_json_request(**{key:repo[key] for key in ('api_url','project','token','ssl_verify')},path=path,**kwargs)
@@ -155,11 +156,20 @@ class GrantsDelivery:
         completed='Deploy ETL и DAG завершены. MR dbt оставлен для ручного мерджа' if pending_dbt else 'Права применены'
         delivery.update(stage='done' if run.get('state')=='success' else 'dag',
             message=completed if run.get('state')=='success' else 'DAG применения прав запущен; ожидаем завершение')
+        if self.issue_progress and run.get('state') in {'running','success'}:
+            try:
+                self.issue_progress(plan,result)
+                delivery.pop('issue_sync_error',None)
+            except Exception as exc:
+                delivery['issue_sync_error']=str(exc)
+                if run.get('state')=='success':
+                    raise ValueError('DAG выполнен успешно, но задача YouTrack не обновлена: '+str(exc)) from None
+                delivery['message']='DAG выполняется; не удалось обновить статус задачи YouTrack: '+str(exc)
 
 
-def delivery_settings(repositories, *, airflow_url, username, password):
+def delivery_settings(repositories, *, airflow_url, username, password, issue_progress=None):
     return GrantsDelivery(repositories,
         airflow_url=os.getenv('OBJECT_GRANTS_AIRFLOW_URL','').strip() or airflow_url.strip(),
         username=os.getenv('OBJECT_GRANTS_AIRFLOW_USERNAME','').strip() or username.strip(),
         password=os.getenv('OBJECT_GRANTS_AIRFLOW_PASSWORD','') or password,
-        deploy_job=os.getenv('OBJECT_GRANTS_ETL_DEPLOY_JOB','deploy'))
+        deploy_job=os.getenv('OBJECT_GRANTS_ETL_DEPLOY_JOB','deploy'),issue_progress=issue_progress)

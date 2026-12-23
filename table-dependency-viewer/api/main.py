@@ -113,6 +113,8 @@ from .config import (
     AIRFLOW_PROD_BASE_URL,
     AIRFLOW_PROD_USERNAME,
     AIRFLOW_PROD_PASSWORD,
+    OBJECT_GRANTS_RUNNING_STATE,
+    OBJECT_GRANTS_COMPLETED_STATE,
     DEV_META_LOCK_TTL_MIN,
     YOUTRACK_URL,
     YOUTRACK_PROJECT_ID,
@@ -15344,6 +15346,7 @@ def _object_grants_service():
 
 def _object_grants_delivery(plan, result):
     from .services.object_grants_delivery import delivery_settings
+    from .services.object_grants_youtrack import GrantIssueProgress
     from .services.object_grants_repository import etl_repository
     from .services.prototype_review import _normalize_bool
     repositories=dict(etl=etl_repository(fallback_project=GITLAB_PROJECT,token=GITLAB_TOKEN,
@@ -15352,7 +15355,9 @@ def _object_grants_delivery(plan, result):
             api_url=GITLAB_API_URL,ssl_verify=_normalize_bool(GITLAB_SSL_VERIFY),
             target_branch=os.getenv('OBJECT_GRANTS_DBT_BRANCH','').strip() or DBT_GITLAB_TARGET_BRANCH or 'main'))
     delivery_settings(repositories,airflow_url=AIRFLOW_PROD_BASE_URL,
-        username=AIRFLOW_PROD_USERNAME,password=AIRFLOW_PROD_PASSWORD)(plan,result)
+        username=AIRFLOW_PROD_USERNAME,password=AIRFLOW_PROD_PASSWORD,
+        issue_progress=GrantIssueProgress(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,ssl_verify=YOUTRACK_SSL_VERIFY,
+            running_state=OBJECT_GRANTS_RUNNING_STATE,completed_state=OBJECT_GRANTS_COMPLETED_STATE))(plan,result)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

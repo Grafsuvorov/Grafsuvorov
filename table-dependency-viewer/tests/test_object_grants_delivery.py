@@ -184,6 +184,20 @@ class DeliveryTests(unittest.TestCase):
         with patch.object(module,'_airflow_json_request',side_effect=timeout):
             with self.assertRaises(TimeoutError):self.step()
         self.step();self.assertEqual(sum(e[0]=='airflow' and e[1]=='POST' for e in self.events),1)
+    def test_task_progress_only_after_dag_is_running_or_successful(self):
+        progress=Mock();self.delivery.issue_progress=progress
+        self.deployed();self.run={'state':'queued'};self.step();progress.assert_not_called()
+        self.run['state']='running';self.step();progress.assert_called_once()
+        self.run['state']='success';self.step();self.assertEqual(progress.call_count,2)
+    def test_youtrack_failure_does_not_restart_dag_and_can_resume(self):
+        progress=Mock(side_effect=ValueError('YouTrack unavailable'));self.delivery.issue_progress=progress
+        self.deployed();self.step()
+        self.assertEqual(self.result['delivery']['stage'],'dag');self.assertIn('issue_sync_error',self.result['delivery'])
+        self.run['state']='success'
+        with self.assertRaisesRegex(ValueError,'DAG выполнен успешно'):self.step()
+        progress.side_effect=None;self.step()
+        self.assertEqual(self.result['delivery']['stage'],'done');self.assertNotIn('issue_sync_error',self.result['delivery'])
+        self.assertEqual(sum(e[0]=='airflow' and e[1]=='POST' for e in self.events),1)
     def test_dbt_only_change_keeps_mr_without_deploy_or_dag(self):
         self.result['merge_requests']=self.result['merge_requests'][1:]
         self.delivery.airflow_url=''

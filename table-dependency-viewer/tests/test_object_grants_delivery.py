@@ -219,7 +219,7 @@ class CurrentAndJournalTests(unittest.TestCase):
         app=FastAPI();app.include_router(build_grants_router(fixtures.fixtures.user,lambda:self.service))
         with TestClient(app) as client:
             self.assertEqual(client.get('/api/object-grants/current',params={'schema_name':'dm','table_name':'orders'}).status_code,401)
-            self.assertEqual(client.get('/api/object-grants/current',params={'schema_name':'dm','table_name':'orders'},headers={'x-test-role':'analyst'}).json()['items'],data['items'])
+            self.assertEqual(client.get('/api/object-grants/current',params={'schema_name':'dm','table_name':'orders'},headers={'x-test-role':'support'}).json()['items'],data['items'])
     def test_delivery_checkpoint_resume_owner_and_done_idempotency(self):
         user=self.fixture.user;operation=self.fixture.preview()['operation_id']
         self.service.delivery=Mock(side_effect=lambda plan,result:result['delivery'].update(stage='done',message='Права применены'))
@@ -242,12 +242,12 @@ class CurrentAndJournalTests(unittest.TestCase):
         self.service.delivery=Mock();self.service.deliver=Mock()
         app=FastAPI();app.include_router(build_grants_router(fixtures.fixtures.user,lambda:self.service))
         with TestClient(app) as client,patch('api.services.object_grants.publish',return_value=dict(project='etl',mr_url='https://git/mr/1')):
-            preview=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=dict(
+            preview=client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json=dict(
                 changes=[dict(schema_name='dm',table_name='orders',grantee='person',action='grant')],reason='Заявка на доступ',direction='Финансы')).json()
-            response=client.post('/api/object-grants/apply',headers={'x-test-role':'analyst'},json={'operation_id':preview['operation_id']})
+            response=client.post('/api/object-grants/apply',headers={'x-test-role':'support'},json={'operation_id':preview['operation_id']})
             self.assertEqual(response.status_code,200,response.text)
             self.assertEqual(response.json()['delivery']['stage'],'queued');self.service.deliver.assert_called_once()
-            response=client.post('/api/object-grants/deliver',headers={'x-test-role':'analyst'},json={'operation_id':preview['operation_id']})
+            response=client.post('/api/object-grants/deliver',headers={'x-test-role':'support'},json={'operation_id':preview['operation_id']})
             self.assertEqual(response.status_code,200);self.assertEqual(self.service.deliver.call_count,2)
     def test_delivery_cannot_start_before_all_mrs_exist(self):
         operation=self.fixture.preview()['operation_id'];self.service.delivery=Mock()

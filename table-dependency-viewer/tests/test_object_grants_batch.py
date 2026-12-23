@@ -63,12 +63,12 @@ class BatchGrantTests(unittest.TestCase):
         app=FastAPI();app.include_router(build_grants_router(fixtures.fixtures.user,lambda:self.service))
         body=dict(changes=[self.change(),self.change('shipments','other_person')],reason='Заявка на доступ',direction='Финансы')
         with TestClient(app) as client:
-            response=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=body)
+            response=client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json=body)
             self.assertEqual(response.status_code,200,response.text)
             self.assertEqual(len(response.json()['files']),2)
-            self.assertEqual(client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json={**body,'grantee':'person'}).status_code,422)
+            self.assertEqual(client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json={**body,'grantee':'person'}).status_code,422)
             body['changes'][1].pop('grantee')
-            self.assertEqual(client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=body).status_code,422)
+            self.assertEqual(client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json=body).status_code,422)
     def test_one_task_and_mr_describe_both_object_role_pairs(self):
         preview,plan=self.preview([self.change(),self.change('shipments','other_person')])
         self.service.create_issue=Mock(return_value=dict(issue_id='DWH-123'))

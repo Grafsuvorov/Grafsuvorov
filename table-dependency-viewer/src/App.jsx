@@ -499,7 +499,7 @@ export default function App() {
         <Suspense fallback={<PageLoader />}>
         <Routes>
         <Route path="/support" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : ["admin","support"].includes(userProfile?.role) ? <SupportPage userProfile={userProfile}/> : <Navigate to="/" replace />}/>
-        <Route path="/object-grants" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : <ObjectGrantsPage userProfile={userProfile}/>}/>
+        <Route path="/object-grants" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : ["admin","support"].includes(userProfile?.role) ? <ObjectGrantsPage userProfile={userProfile}/> : <Navigate to="/" replace />}/>
         <Route path="/key-changes" element={AUTH_ENABLED && !authToken ? <Navigate to="/login" replace /> : <KeyChangePage userProfile={userProfile}/>}/>
 
         <Route

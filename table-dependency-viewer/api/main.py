@@ -15341,7 +15341,13 @@ def _object_grants_update_issue(user, plan, result):
 
 def _object_grants_service():
     return GrantChanges(_support_prod_engine(),_object_grants_context,_object_grants_issue,
-        _object_grants_update_issue,_object_grants_delivery)
+        _object_grants_update_issue,_object_grants_delivery,_object_grants_notify)
+
+
+def _object_grants_notify(user, plan, result, event):
+    from .services.object_grants import access_notification_message
+    return send_completion_notification(email=user.email,message=access_notification_message(plan,result,event),
+        cts_url=BOTX_CTS_URL,bot_id=BOTX_BOT_ID,secret_key=BOTX_SECRET_KEY,verify_ssl=_botx_ssl_verify())
 
 
 def _object_grants_delivery(plan, result):

@@ -100,7 +100,7 @@ class GrantsTests(unittest.TestCase):
         app=FastAPI();app.include_router(build_grants_router(fixtures.user,lambda:self.service))
         with TestClient(app) as client:
             self.assertEqual(client.get('/api/object-grants/roles').status_code,401)
-            response=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=dict(objects=self.objects,grantee='person',action='DELETE',reason='Request'))
+            response=client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json=dict(objects=self.objects,grantee='person',action='DELETE',reason='Request'))
             self.assertEqual(response.status_code,422)
         operation=self.preview()['operation_id']
         with self.assertRaises(ValueError):self.service.apply(SimpleNamespace(email='other'),operation)
@@ -196,7 +196,7 @@ class GrantsTests(unittest.TestCase):
     def test_simple_preview_accepts_direction_and_creates_only_grants_diffs(self):
         app=FastAPI();app.include_router(build_grants_router(fixtures.user,lambda:self.service))
         with TestClient(app) as client:
-            response=client.post('/api/object-grants/preview',headers={'x-test-role':'analyst'},json=dict(
+            response=client.post('/api/object-grants/preview',headers={'x-test-role':'support'},json=dict(
                 objects=self.objects,grantee='person',action='grant',reason='Заявка на доступ',direction='Финансы'))
             self.assertEqual(response.status_code,200,response.text)
             self.assertEqual([f['path'] for f in response.json()['files']],['meta.yml'])
@@ -205,7 +205,7 @@ class GrantsTests(unittest.TestCase):
             self.assertEqual(plan['direction'],'Финансы')
             self.assertEqual(yaml.safe_load(plan['files'][0]['after'])['key_attributes'],['ID'])
             self.assertNotIn('sql',plan['files'][0]['path'])
-            self.assertEqual(client.post('/api/object-grants/reconcile',headers={'x-test-role':'analyst'},json={}).status_code,404)
+            self.assertEqual(client.post('/api/object-grants/reconcile',headers={'x-test-role':'support'},json={}).status_code,404)
 
     def test_publish_starts_and_targets_main_with_revision_guards(self):
         calls=[]

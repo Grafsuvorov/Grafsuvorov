@@ -111,6 +111,27 @@ def issue_summary(plan):
     return 'Изменить доступ на чтение к выбранным объектам'
 
 
+def access_notification_message(plan, result, event):
+    delivery=result.get('delivery') or {}
+    title={'started':'Началось применение прав.',
+        'completed':'Изменение прав выполнено.' if delivery.get('dag_state')=='success' else delivery.get('message','MR созданы.'),
+        'failed':'Не удалось завершить изменение прав.'}[event]
+    lines=['Доступ к данным — '+title]
+    issue=result.get('issue') or {}
+    if issue.get('issue_id'):lines.append('Задача: '+issue['issue_id'])
+    if issue.get('link'):lines.append(issue['link'])
+    changes=plan_changes(plan)
+    for row in changes[:8]:
+        lines.append((change_target(row)+' · '+access_action(row['action'])+' · '+row['grantee'])[:240])
+    if len(changes)>8:lines.append('Ещё назначений: '+str(len(changes)-8)+'. Полный список в задаче.')
+    if event=='failed':lines.append(str(delivery.get('message') or '')[:500])
+    if delivery.get('dag_url'):lines.append('Airflow: '+delivery['dag_url'])
+    if delivery.get('pipeline_url'):lines.append('Pipeline ETL: '+delivery['pipeline_url'])
+    if event=='completed' and delivery.get('dag_state')=='success' and any(item.get('auto_merge') is False for item in result.get('merge_requests',[])):
+        lines.append('MR dbt ожидает ручного мерджа; изменения dbt ещё не применены.')
+    return '\n'.join(lines)
+
+
 def file_change_lines(files):
     lines=[]
     for item in files:
@@ -196,9 +217,10 @@ def update_issue_description(*, base_url, token, ssl_verify, issue_id, descripti
 
 
 class GrantChanges:
-    def __init__(self, engine, context, create_issue=None, update_issue=None, delivery=None):
+    def __init__(self, engine, context, create_issue=None, update_issue=None, delivery=None, notify=None):
         self.engine,self.context,self.create_issue,self.update_issue=engine,context,create_issue,update_issue
         self.delivery=delivery
+        self.notify=notify
     def current_grants(self, schema_name, table_name):
         context=self.context(schema_name,table_name)
         entries={}
@@ -372,6 +394,7 @@ class GrantChanges:
     def deliver_step(self, user, operation):
         """Serialize and persist one delivery step, including retries after a worker restart."""
         if not self.delivery:raise ValueError('Автоматическое применение прав не настроено')
+        notification=None
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL lock_timeout='3s'"))
             conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
@@ -384,7 +407,30 @@ class GrantChanges:
             except Exception as exc:
                 logging.getLogger('uvicorn.error').exception('[GRANTS] delivery failed operation=%s',operation)
                 result.setdefault('delivery',{}).update(stage='failed',message=str(exc))
+            delivery=result.get('delivery') or {}
+            event='failed' if delivery.get('stage')=='failed' else 'completed' if delivery.get('stage')=='done' else 'started' if delivery.get('dag_state')=='running' else None
+            if self.notify and event:
+                notices=delivery.setdefault('pulse_notifications',{})
+                if event not in notices:
+                    notices[event]='attempted'
+                    notification=event
             conn.execute(text('UPDATE tech_etl.app_grant_change_request SET result=:result WHERE id=:id'),dict(id=operation,result=encode(result)))
+        # Commit the attempt before sending, and release the journal lock during BotX calls.
+        if notification:
+            try:status=self.notify(user,plan,result,notification) or 'sent'
+            except Exception:
+                logging.getLogger('uvicorn.error').exception('[GRANTS] Pulse notification skipped operation=%s',operation)
+                status='error'
+            try:
+                with self.engine.begin() as conn:
+                    conn.execute(text("SET LOCAL lock_timeout='3s'"))
+                    conn.execute(text('LOCK TABLE tech_etl.app_grant_change_request IN EXCLUSIVE MODE'))
+                    row=conn.execute(text('SELECT result FROM tech_etl.app_grant_change_request WHERE id=:id'),dict(id=operation)).mappings().first()
+                    result=json.loads(row['result'])
+                    result['delivery'].setdefault('pulse_notifications',{})[notification]=status
+                    conn.execute(text('UPDATE tech_etl.app_grant_change_request SET result=:result WHERE id=:id'),dict(id=operation,result=encode(result)))
+            except Exception:
+                logging.getLogger('uvicorn.error').exception('[GRANTS] Pulse result not saved operation=%s',operation)
         return result
     def deliver(self, user, operation, timeout=3600, interval=5):
         import time

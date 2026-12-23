@@ -1,0 +1,16 @@
+api/main.py
+api/routers/object_grants.py
+api/services/object_grants.py
+src/App.jsx
+src/components/Sidebar.jsx
+
+Uses existing BotX settings:
+BOTX_CTS_URL
+BOTX_BOT_ID
+BOTX_SECRET_KEY
+BOTX_SSL_VERIFY
+
+docker compose up -d --build api frontend
+
+Access page and all API endpoints: support/admin only.
+Pulse: start, completion and failure notifications to the request initiator's existing bot chat.

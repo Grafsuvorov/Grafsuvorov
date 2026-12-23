@@ -5,9 +5,10 @@ api/services/object_grants_youtrack.py
 
 Optional .env overrides for actual YouTrack state names:
 OBJECT_GRANTS_RUNNING_STATE=В работе
-OBJECT_GRANTS_COMPLETED_STATE=Завершено
+OBJECT_GRANTS_REVIEW_STATE=Проверка / Тест
+OBJECT_GRANTS_COMPLETED_STATE=Завершена
 
 docker compose up -d --build api
 
-New DAG runs update task state from running/success and add one completion comment.
+New DAG runs update task state: В работе -> Проверка / Тест -> Завершена, then one completion comment.
 If YouTrack sync failed after DAG success, click «Продолжить применение»; DAG is not restarted.

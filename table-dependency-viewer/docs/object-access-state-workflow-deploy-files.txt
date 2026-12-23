@@ -1,0 +1,13 @@
+api/config.py
+api/main.py
+api/services/object_grants_youtrack.py
+
+Set exact state names in server .env (replace old Завершено):
+OBJECT_GRANTS_RUNNING_STATE=В работе
+OBJECT_GRANTS_REVIEW_STATE=Проверка / Тест
+OBJECT_GRANTS_COMPLETED_STATE=Завершена
+
+docker compose up -d --build api
+
+Existing request whose DAG already succeeded: click «Продолжить применение».
+It updates YouTrack from its current state and adds the completion comment; no new DAG/task/MR.

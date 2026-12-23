@@ -17,13 +17,20 @@ class GrantTaskProgressTests(unittest.TestCase):
             delivery=dict(dag_state='running',dag_id='release_to_grants_on_tables',dag_run_id='grants__test',
                 dag_url='https://prod/dags/release_to_grants_on_tables/grid?dag_run_id=grants__test',pipeline_url='https://git/etl/pipelines/1'))
         self.progress=GrantIssueProgress(base_url='https://yt',token='SECRET',ssl_verify=True)
-        self.state='Открыта';self.comments=[];self.events=[]
+        self.state='Открыта';self.comments=[];self.events=[];self.field_type='StateIssueCustomField';self.extra_fields=[];self.blocked=False
         self.progress.request=Mock(side_effect=self.request)
     def request(self,path,*,query=None,payload=None):
         self.events.append(dict(path=path,query=query,payload=copy.deepcopy(payload)))
-        if path=='issues/DWH-100':return dict(customFields=[dict(id='state-id',name='Состояние',**{'$type':'StateIssueCustomField'},value={'name':self.state})])
+        if path=='issues/DWH-100':return dict(customFields=[dict(id='state-id',name='Состояние',**{'$type':self.field_type},value={'name':self.state})]+self.extra_fields)
         if path.endswith('/customFields/state-id'):
-            self.state=payload['value']['name'];return {}
+            transitions={'Открыта':('start','В работе'),'В работе':('test','Проверка / Тест'),'Проверка / Тест':('finish','Завершена')}
+            available=[] if self.blocked or self.state not in transitions else [dict(id=transitions[self.state][0],presentation=transitions[self.state][1])]
+            if payload is None:return dict(value={'name':self.state},possibleEvents=available)
+            if self.field_type=='StateMachineIssueCustomField':
+                self.assertNotIn('value',payload);self.assertEqual(payload['event']['id'],available[0]['id'])
+                self.state=available[0]['presentation']
+            else:self.state=payload['value']['name']
+            return {}
         if path.endswith('/comments'):
             if payload is not None:self.comments.append(payload);return {'id':'comment-id'}
             start=query['$skip'];return copy.deepcopy(self.comments[start:start+query['$top']])
@@ -32,8 +39,8 @@ class GrantTaskProgressTests(unittest.TestCase):
         self.progress(self.plan,self.result);self.assertEqual(self.state,'В работе');self.assertEqual(self.comments,[])
         self.progress(self.plan,self.result)
         self.result['delivery']['dag_state']='success';self.progress(self.plan,self.result);self.progress(self.plan,self.result)
-        self.assertEqual(self.state,'Завершено');self.assertEqual(len(self.comments),1)
-        self.assertEqual(sum('/customFields/' in e['path'] for e in self.events),2)
+        self.assertEqual(self.state,'Завершена');self.assertEqual(len(self.comments),1)
+        self.assertEqual(sum(e['payload'] is not None and '/customFields/' in e['path'] for e in self.events),3)
         self.assertIn('Права на чтение выданы.',self.comments[0]['text'])
         self.assertIn('`dm.orders`',self.comments[0]['text']);self.assertNotIn('`ods.dbt_only`',self.comments[0]['text'])
         self.assertIn('dbt ещё не применены',self.comments[0]['text'])
@@ -43,8 +50,8 @@ class GrantTaskProgressTests(unittest.TestCase):
         self.progress.request.assert_not_called()
     def test_fast_dag_completes_without_observing_running(self):
         self.result['delivery']['dag_state']='success';self.progress(self.plan,self.result)
-        self.assertEqual(self.state,'Завершено');self.assertEqual(len(self.comments),1)
-        self.assertEqual(sum('/customFields/' in e['path'] for e in self.events),1)
+        self.assertEqual(self.state,'Завершена');self.assertEqual(len(self.comments),1)
+        self.assertEqual(sum(e['payload'] is not None and '/customFields/' in e['path'] for e in self.events),3)
     def test_lost_comment_response_does_not_post_twice(self):
         self.result['delivery']['dag_state']='success';original=self.request
         def timeout(path,**kwargs):
@@ -60,7 +67,7 @@ class GrantTaskProgressTests(unittest.TestCase):
     def test_comment_pagination_and_restart_without_checkpoints(self):
         self.result['delivery']['dag_state']='success'
         self.comments=[{'text':'old comment'} for _ in range(100)]+[{'text':completion_comment(self.plan,self.result)}]
-        self.state='Завершено';self.progress(self.plan,self.result)
+        self.state='Завершена';self.progress(self.plan,self.result)
         self.assertEqual(len(self.comments),101)
         self.assertEqual([e['query']['$skip'] for e in self.events if e['query'] and '$skip' in e['query']],[0,100])
         self.assertFalse(any(e['payload'] for e in self.events))
@@ -77,6 +84,50 @@ class GrantTaskProgressTests(unittest.TestCase):
         self.assertEqual(self.comments,[])
     def test_missing_issue_does_not_make_requests(self):
         self.result.pop('issue');self.progress(self.plan,self.result);self.progress.request.assert_not_called()
+    def test_machine_uses_allowed_events_through_testing_to_completed(self):
+        self.field_type='StateMachineIssueCustomField';self.result['delivery']['dag_state']='success'
+        self.progress(self.plan,self.result)
+        writes=[e['payload'] for e in self.events if e['payload'] and '/customFields/' in e['path']]
+        self.assertEqual([value['event']['id'] for value in writes],['start','test','finish'])
+        self.assertTrue(all(value['$type']=='StateMachineIssueCustomField' and 'value' not in value for value in writes))
+        self.assertEqual(self.state,'Завершена');self.assertEqual(len(self.comments),1)
+    def test_state_name_selects_right_field_when_multiple_state_fields_exist(self):
+        self.field_type='StateMachineIssueCustomField'
+        self.extra_fields=[dict(id='other-state',name='Состояние интеграции',**{'$type':'StateIssueCustomField'})]
+        self.progress(self.plan,self.result);self.assertEqual(self.state,'В работе')
+    def test_resume_from_review_does_not_reopen_task(self):
+        self.field_type='StateMachineIssueCustomField';self.state='Проверка / Тест'
+        self.progress(self.plan,self.result)
+        self.assertFalse(any(e['payload'] for e in self.events));self.assertEqual(self.state,'Проверка / Тест')
+        self.result['delivery']['dag_state']='success';self.progress(self.plan,self.result)
+        self.assertEqual([e['payload']['event']['id'] for e in self.events if e['payload'] and '/customFields/' in e['path']],['finish'])
+    def test_blocked_transition_is_reported_without_closing_or_comment(self):
+        self.field_type='StateMachineIssueCustomField';self.blocked=True
+        self.result['delivery']['dag_state']='success'
+        with self.assertRaisesRegex(ValueError,'Доступные переходы: нет доступных переходов'):self.progress(self.plan,self.result)
+        self.assertEqual(self.comments,[]);self.assertEqual(self.state,'Открыта')
+        self.assertFalse(any(e['payload'] for e in self.events))
+        self.blocked=False;self.progress(self.plan,self.result)
+        self.assertEqual(self.state,'Завершена');self.assertEqual(len(self.comments),1)
+    def test_partial_transition_failure_resumes_without_repeating_running(self):
+        self.field_type='StateMachineIssueCustomField';self.result['delivery']['dag_state']='success';original=self.request
+        def block_review(path,**kwargs):
+            if self.state=='В работе' and kwargs.get('payload') is None and path.endswith('/customFields/state-id'):
+                return dict(value={'name':self.state},possibleEvents=[])
+            return original(path,**kwargs)
+        self.progress.request.side_effect=block_review
+        with self.assertRaises(ValueError):self.progress(self.plan,self.result)
+        self.assertEqual(self.state,'В работе');self.assertEqual(self.comments,[])
+        self.progress.request.side_effect=original;self.progress(self.plan,self.result)
+        self.assertEqual([e['payload']['event']['id'] for e in self.events if e['payload'] and '/customFields/' in e['path']],['start','test','finish'])
+    def test_server_must_confirm_new_state(self):
+        original=self.request
+        def ignore_write(path,**kwargs):
+            if kwargs.get('payload') is not None and '/customFields/' in path:return {}
+            return original(path,**kwargs)
+        self.progress.request.side_effect=ignore_write
+        with self.assertRaisesRegex(ValueError,'не подтвердил переход'):self.progress(self.plan,self.result)
+        self.assertNotIn('issue_running_updated',self.result['delivery'])
 
 
 class GrantTaskTransportTests(unittest.TestCase):
@@ -84,7 +135,8 @@ class GrantTaskTransportTests(unittest.TestCase):
         progress=GrantIssueProgress(base_url='https://yt',token='SECRET',ssl_verify='false')
         with patch('api.services.object_grants_youtrack._urlopen_without_proxy',side_effect=[
             io.BytesIO(json.dumps(dict(customFields=[dict(id='s-1',**{'$type':'StateIssueCustomField'},value={'name':'Open'})])).encode()),
-            io.BytesIO(b'{}')]) as opener:
+            io.BytesIO(b'{}'),
+            io.BytesIO(json.dumps(dict(customFields=[dict(id='s-1',name='Состояние',**{'$type':'StateIssueCustomField'},value={'name':'В работе'})])).encode())]) as opener:
             progress.set_state('issues/DWH-100','В работе')
         req=opener.call_args_list[1].args[0]
         self.assertEqual(req.full_url,'https://yt/api/issues/DWH-100/customFields/s-1')

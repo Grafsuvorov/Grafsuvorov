@@ -114,6 +114,7 @@ from .config import (
     AIRFLOW_PROD_USERNAME,
     AIRFLOW_PROD_PASSWORD,
     OBJECT_GRANTS_RUNNING_STATE,
+    OBJECT_GRANTS_REVIEW_STATE,
     OBJECT_GRANTS_COMPLETED_STATE,
     DEV_META_LOCK_TTL_MIN,
     YOUTRACK_URL,
@@ -15363,7 +15364,8 @@ def _object_grants_delivery(plan, result):
     delivery_settings(repositories,airflow_url=AIRFLOW_PROD_BASE_URL,
         username=AIRFLOW_PROD_USERNAME,password=AIRFLOW_PROD_PASSWORD,
         issue_progress=GrantIssueProgress(base_url=YOUTRACK_URL,token=YOUTRACK_TOKEN,ssl_verify=YOUTRACK_SSL_VERIFY,
-            running_state=OBJECT_GRANTS_RUNNING_STATE,completed_state=OBJECT_GRANTS_COMPLETED_STATE))(plan,result)
+            running_state=OBJECT_GRANTS_RUNNING_STATE,review_state=OBJECT_GRANTS_REVIEW_STATE,
+            completed_state=OBJECT_GRANTS_COMPLETED_STATE))(plan,result)
 
 
 app.include_router(build_grants_router(_require_authenticated,_object_grants_service))

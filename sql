@@ -1,25 +1,61 @@
- => CANCELED [table-dependency-viewer_api stage-1  3/10] RUN apt-get upd  20.3s
- => [table-dependency-viewer_api node 2/2] RUN npm config set proxy http:  2.1s
- => [table-dependency-viewer_frontend build 3/6] COPY package*.json ./     0.6s
- => [table-dependency-viewer_frontend build 4/6] RUN npm config set prox  11.7s
- => [table-dependency-viewer_frontend build 5/6] COPY . .                  4.7s
- => ERROR [table-dependency-viewer_frontend build 6/6] RUN npm run build   1.8s
-------
- > [table-dependency-viewer_frontend build 6/6] RUN npm run build:
-#9 0.350
-#9 0.350 > table-dependency-viewer@1.0.0 build
-#9 0.350 > vite build
-#9 0.350
-#9 0.637 vite v7.0.5 building for production...
-#9 0.707 transforming...
-#9 1.590 ✓ 116 modules transformed.
-#9 1.592 ✗ Build failed in 925ms
-#9 1.592 error during build:
-#9 1.592 Could not resolve "../utils/prototypeEntityMove.js" from "src/component           s/AdminPrototypeReviewPage.jsx"
-#9 1.592 file: /app/src/components/AdminPrototypeReviewPage.jsx
-#9 1.592     at getRollupError (file:///app/node_modules/rollup/dist/es/shared/p           arseAst.js:401:41)
-#9 1.592     at error (file:///app/node_modules/rollup/dist/es/shared/parseAst.j           s:397:42)
-#9 1.592     at ModuleLoader.handleInvalidResolvedId (file:///app/node_modules/r           ollup/dist/es/shared/node-entry.js:21442:24)
-#9 1.592     at file:///app/node_modules/rollup/dist/es/shared/node-entry.js:214           02:26
-------
-failed to solve: rpc error: code = Unknown desc = process "/bin/sh -c npm run bu           ild" did not complete successfully: exit code: 1
+rgm-t-dwhair02.hq.root.ad
+ ▶ Log message source details
+[2026-12-18, 17:35:21 MSK] {local_task_job_runner.py:123} ▶ Pre task execution logs
+[2026-12-18, 17:35:21 MSK] {SqlMinioOperator.py:45} INFO - Основной путь таблицы: s3://datamart-bucket/gp_dev/dm/toro_equipment_downtime_by_plant/
+[2026-12-18, 17:35:21 MSK] {base.py:84} INFO - Retrieving connection 'minio_prod'
+[2026-12-18, 17:35:21 MSK] {warnings.py:112} WARNING - /data/airflow/lib64/python3.12/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host 'rgm-s-khs3.hq.root.ad'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+[2026-12-18, 17:35:21 MSK] {warnings.py:112} WARNING - /data/airflow/lib64/python3.12/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host 'rgm-s-khs3.hq.root.ad'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+[2026-12-18, 17:35:21 MSK] {warnings.py:112} WARNING - /data/airflow/lib64/python3.12/site-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host 'rgm-s-khs3.hq.root.ad'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+  warnings.warn(
+[2026-12-18, 17:35:21 MSK] {SqlMinioOperator.py:63} INFO - Удаляем старые версии таблицы.
+Всего версий: 0
+Максимальное количество версий: 1
+[2026-12-18, 17:35:21 MSK] {baseoperator.py:424} WARNING - SqlMinioOperator.execute cannot be called outside TaskInstance!
+[2026-12-18, 17:35:21 MSK] {sql.py:556} INFO - Executing: ['DROP EXTERNAL TABLE IF EXISTS raw_ext."toro_equipment_downtime_by_plant_write_s3";', 'create writable external table raw_ext."toro_equipment_downtime_by_plant_write_s3" (\n    like dm_view."toro_equipment_downtime_by_plant"\n)\nLOCATION (\'pxf://datamart-bucket/gp_dev/dm/toro_equipment_downtime_by_plant/1797592272373?PROFILE=s3:parquet&SERVER=minioprod\'\n) ON ALL\nFORMAT \'CUSTOM\' ( FORMATTER=\'pxfwritable_export\' )\nENCODING \'UTF8\'\n\nDISTRIBUTED by (\n    "dt_report",\n    "plant_code",\n    "account"\n)\n;', '\ninsert into raw_ext."toro_equipment_downtime_by_plant_write_s3" (\n    "report_date",\n    "dt_latest_data_extracted_source_system",\n    "data_source_type",\n    "report_day",\n    "report_month",\n    "report_year",\n    "entity",\n    "entity_name",\n    "subsequent_code",\n    "is_last_day_of_month",\n    "division",\n    "account",\n    "account_name",\n    "measure",\n    "account_short_name",\n    "detail",\n    "version",\n    "product",\n    "counterparty",\n    "difference_type_name",\n    "difference_type",\n    "actual",\n    "actual_py",\n    "active_goal",\n    "difference",\n    "difference_percentage",\n    "difference_actual_py",\n    "difference_percentage_actual_py",\n    "execution_percentage",\n    "execution_percentage_trunc",\n    "actual_ytd",\n    "actual_py_ytd",\n    "active_goal_ytd",\n    "actual_htd",\n    "active_goal_htd",\n    "difference_ytd",\n    "difference_percentage_ytd",\n    "difference_actual_py_ytd",\n    "difference_percentage_actual_py_ytd",\n    "execution_percentage_ytd",\n    "execution_percentage_ytd_trunc",\n    "difference_type_mtd",\n    "difference_type_ytd",\n    "difference_type_actual_py_mtd",\n    "difference_type_actual_py_ytd",\n    "prior_year",\n    "downtime_duration_in_hours_last_365d_actual_quantity",\n    "source_system_name",\n    "discreteness_name",\n    "actual_mtd",\n    "actual_py_mtd",\n    "active_goal_mtd",\n    "difference_mtd",\n    "difference_percentage_mtd",\n    "execution_percentage_mtd",\n    "execution_percentage_mtd_trunc",\n    "zirprodct",\n    "month_plan",\n    "difference_month_plan",\n    "month_plan_ytd",\n    "difference_percentage_month_plan",\n    "korr_plan",\n    "korr_plan_mtd",\n    "korr_plan_ytd",\n    "difference_korr_plan",\n    "difference_korr_plan_mtd",\n    "difference_korr_plan_ytd",\n    "difference_percentage_korr_plan",\n    "difference_percentage_korr_plan_mtd",\n    "difference_percentage_korr_plan_ytd",\n    "month_plan_mtd",\n    "difference_month_plan_mtd",\n    "difference_percentage_month_plan_mtd",\n    "difference_month_plan_ytd",\n    "difference_percentage_month_plan_ytd",\n    "difference_actual_mtd_yty",\n    "difference_actual_ytd_yty",\n    "difference_percentage_actual_mtd_yty",\n    "difference_percentage_actual_ytd_yty",\n    "forecast_difference_type_mtd",\n    "forecast_difference_type_ytd",\n    "forecast_execution_percentage_mtd",\n    "forecast_execution_percentage_ytd",\n    "forecast_difference",\n    "forecast_month",\n    "forecast_year",\n    "is_downtime_forecast_negative_code",\n    "month_goal",\n    "year_goal",\n    "downtime_duration_in_minutes_forecast_quantity",\n    "downtime_duration_in_minutes_forecast_ytd_quantity",\n    "dttm_inserted",\n    "dttm_updated",\n    "job_name",\n    "deleted_flag"\n)\nselect\n    \n            case when report_date >= to_date(\'20991231\',\'YYYYMMDD\') then to_date(\'20991231\',\'YYYYMMDD\')\n                 when report_date <= to_date(\'19700101\',\'YYYYMMDD\') then to_date(\'19700101\',\'YYYYMMDD\')\n                 else report_date\n            end,\n            case when dt_latest_data_extracted_source_system >= to_date(\'20991231\',\'YYYYMMDD\') then to_date(\'20991231\',\'YYYYMMDD\')\n                 when dt_latest_data_extracted_source_system <= to_date(\'19700101\',\'YYYYMMDD\') then to_date(\'19700101\',\'YYYYMMDD\')\n                 else dt_latest_data_extracted_source_system\n            end,\n            data_source_type,\n            report_day,\n            report_month,\n            report_year,\n            entity,\n            entity_name,\n            subsequent_code,\n            is_last_day_of_month,\n            division,\n            account,\n            account_name,\n            measure,\n            account_short_name,\n            detail,\n            version,\n            product,\n            counterparty,\n            difference_type_name,\n            difference_type,\n            actual,\n            actual_py,\n            active_goal,\n            difference,\n            difference_percentage,\n            difference_actual_py,\n            difference_percentage_actual_py,\n            execution_percentage,\n            execution_percentage_trunc,\n            actual_ytd,\n            actual_py_ytd,\n            active_goal_ytd,\n            actual_htd,\n            active_goal_htd,\n            difference_ytd,\n            difference_percentage_ytd,\n            difference_actual_py_ytd,\n            difference_percentage_actual_py_ytd,\n            execution_percentage_ytd,\n            execution_percentage_ytd_trunc,\n            difference_type_mtd,\n            difference_type_ytd,\n            difference_type_actual_py_mtd,\n            difference_type_actual_py_ytd,\n            prior_year,\n            downtime_duration_in_hours_last_365d_actual_quantity,\n            source_system_name,\n            discreteness_name,\n            actual_mtd,\n            actual_py_mtd,\n            active_goal_mtd,\n            difference_mtd,\n            difference_percentage_mtd,\n            execution_percentage_mtd,\n            execution_percentage_mtd_trunc,\n            zirprodct,\n            month_plan,\n            difference_month_plan,\n            month_plan_ytd,\n            difference_percentage_month_plan,\n            korr_plan,\n            korr_plan_mtd,\n            korr_plan_ytd,\n            difference_korr_plan,\n            difference_korr_plan_mtd,\n            difference_korr_plan_ytd,\n            difference_percentage_korr_plan,\n            difference_percentage_korr_plan_mtd,\n            difference_percentage_korr_plan_ytd,\n            month_plan_mtd,\n            difference_month_plan_mtd,\n            difference_percentage_month_plan_mtd,\n            difference_month_plan_ytd,\n            difference_percentage_month_plan_ytd,\n            difference_actual_mtd_yty,\n            difference_actual_ytd_yty,\n            difference_percentage_actual_mtd_yty,\n            difference_percentage_actual_ytd_yty,\n            forecast_difference_type_mtd,\n            forecast_difference_type_ytd,\n            forecast_execution_percentage_mtd,\n            forecast_execution_percentage_ytd,\n            forecast_difference,\n            forecast_month,\n            forecast_year,\n            is_downtime_forecast_negative_code,\n            month_goal,\n            year_goal,\n            downtime_duration_in_minutes_forecast_quantity,\n            downtime_duration_in_minutes_forecast_ytd_quantity,\n            case when dttm_inserted >= to_date(\'20991231\',\'YYYYMMDD\') then to_date(\'20991231\',\'YYYYMMDD\')\n                 when dttm_inserted <= to_date(\'19700101\',\'YYYYMMDD\') then to_date(\'19700101\',\'YYYYMMDD\')\n                 else dttm_inserted\n            end,\n            case when dttm_updated >= to_date(\'20991231\',\'YYYYMMDD\') then to_date(\'20991231\',\'YYYYMMDD\')\n                 when dttm_updated <= to_date(\'19700101\',\'YYYYMMDD\') then to_date(\'19700101\',\'YYYYMMDD\')\n                 else dttm_updated\n            end,\n            job_name,\n            deleted_flag\nfrom dm_view."toro_equipment_downtime_by_plant"\nwhere (1=1)\n;', 'DROP EXTERNAL TABLE IF EXISTS raw_ext."toro_equipment_downtime_by_plant_write_s3";']
+[2026-12-18, 17:35:21 MSK] {base.py:84} INFO - Retrieving connection 'gp_connection'
+[2026-12-18, 17:35:21 MSK] {base.py:84} INFO - Retrieving connection 'gp_connection'
+[2026-12-18, 17:35:21 MSK] {sql.py:896} INFO - Running statement: DROP EXTERNAL TABLE IF EXISTS raw_ext."toro_equipment_downtime_by_plant_write_s3";, parameters: None
+[2026-12-18, 17:35:21 MSK] {sql.py:896} INFO - Running statement: create writable external table raw_ext."toro_equipment_downtime_by_plant_write_s3" (
+    like dm_view."toro_equipment_downtime_by_plant"
+)
+LOCATION ('pxf://datamart-bucket/gp_dev/dm/toro_equipment_downtime_by_plant/1797592272373?PROFILE=s3:parquet&SERVER=minioprod'
+) ON ALL
+FORMAT 'CUSTOM' ( FORMATTER='pxfwritable_export' )
+ENCODING 'UTF8'
+DISTRIBUTED by (
+    "dt_report",
+    "plant_code",
+    "account"
+)
+;, parameters: None
+[2026-12-18, 17:35:22 MSK] {taskinstance.py:3337} ERROR - Task failed with exception
+Traceback (most recent call last):
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/models/taskinstance.py", line 771, in _execute_task
+    result = _execute_callable(context=context, **execute_callable_kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/models/taskinstance.py", line 742, in _execute_callable
+    return ExecutionCallableRunner(
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/utils/operator_helpers.py", line 252, in run
+    return self.func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/models/baseoperator.py", line 425, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/airflow/dags/plugins/custom_operators/SqlMinioOperator.py", line 72, in execute
+    super().execute(context=context)
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/models/baseoperator.py", line 425, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/providers/common/sql/operators/sql.py", line 562, in execute
+    output = hook.run(
+             ^^^^^^^^^
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/providers/common/sql/hooks/sql.py", line 853, in run
+    self._run_command(cur, sql_statement, parameters)
+  File "/data/airflow/lib64/python3.12/site-packages/airflow/providers/common/sql/hooks/sql.py", line 904, in _run_command
+    cur.execute(sql_statement)
+psycopg2.errors.UndefinedColumn: column "dt_report" named in 'DISTRIBUTED BY' clause does not exist
+[2026-12-18, 17:35:22 MSK] {taskinstance.py:1242} INFO - Marking task as FAILED. dag_id=dm_view_toro_equipment_downtime_by_plant_meta, task_id=toro_equipment_downtime_by_plant_insert_to_s3, run_id=manual__2026-12-18T14:11:12.373446+00:00, execution_date=20261218T141112, start_date=20261218T143521, end_date=20261218T143522
+[2026-12-18, 17:35:22 MSK] {taskinstance.py:349} ▶ Post task 

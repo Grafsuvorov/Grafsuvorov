@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { devCopyApi } from "../api/devCopy.js";
 import { formatRuDateTime } from "../utils/datetime.js";
+import DevCopyBatchPanel, {savedCopyQueue} from "./DevCopyBatchPanel.jsx";
 import DagLoadingMiniGame from "./DagLoadingMiniGame.jsx";
 
 export default function DevCopyDagPage({ userProfile }) {
+  const [copyMode, setCopyMode] = useState(() => savedCopyQueue(userProfile?.email).length ? "list" : "single");
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchPending, setBatchPending] = useState(() => savedCopyQueue(userProfile?.email).some(row => !["success", "failed"].includes(row.state)));
   const [activeTool, setActiveTool] = useState("copy");
   const schemaSyncAuthor = userProfile?.username || userProfile?.email || "";
   const [status, setStatus] = useState(null);
@@ -53,7 +57,7 @@ export default function DevCopyDagPage({ userProfile }) {
   }, [canUsePage]);
 
   useEffect(() => {
-    if (!dagStatus?.dag_run_id) return undefined;
+    if (copyMode === "list" || !dagStatus?.dag_run_id) return undefined;
     if (["success", "failed"].includes(String(dagStatus?.dag_run_state || "").toLowerCase())) {
       return undefined;
     }
@@ -79,7 +83,7 @@ export default function DevCopyDagPage({ userProfile }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [dagStatus?.dag_run_id, dagStatus?.dag_run_state, dagStatus?.auto_unpaused]);
+  }, [copyMode, dagStatus?.dag_run_id, dagStatus?.dag_run_state, dagStatus?.auto_unpaused]);
 
   useEffect(() => {
     if (!schemaSyncDagStatus?.dag_run_id) return undefined;
@@ -120,6 +124,7 @@ export default function DevCopyDagPage({ userProfile }) {
   }, [schemaSyncDagRunState, schemaSyncObjectLabel]);
 
   const handleRun = async () => {
+    if (running || dagIsActive || batchRunning || batchPending) return;
     if (!form.source_table_schema || !form.source_table_name || !form.target_table_schema || !form.target_table_name) {
       setError("Нужно заполнить схему и таблицу для PROD и DEV");
       return;
@@ -217,10 +222,17 @@ export default function DevCopyDagPage({ userProfile }) {
         </div>
 
         <div className="dev-copy-sections">
-          {activeTool === "copy" ? (
-            <div className="dev-copy-section">
+          <div className="dev-copy-section" hidden={activeTool !== "copy"}>
               <div className="dev-copy-section-mark">Copy</div>
               <div className="dev-meta-generator dev-copy-card">
+                <div className="dev-meta-tabs">
+                  <button className={`dev-meta-tab ${copyMode === "single" ? "active" : ""}`} disabled={batchRunning || batchPending} onClick={() => setCopyMode("single")}>Один объект</button>
+                  <button className={`dev-meta-tab ${copyMode === "list" ? "active" : ""}`} disabled={running || copyMode === "single" && dagIsActive} onClick={() => setCopyMode("list")}>Списком</button>
+                </div>
+                <div hidden={copyMode !== "list"}>
+                  <DevCopyBatchPanel email={userProfile?.email} disabled={running || !status?.airflow?.configured} onBusyChange={setBatchRunning} onPendingChange={setBatchPending} onDagStatus={setDagStatus} />
+                </div>
+                <div hidden={copyMode !== "single"}>
                 <div className="section-subtitle">Параметры запуска</div>
                 <div className="dev-meta-generator-grid">
                   <label className="admin-field">
@@ -271,7 +283,7 @@ export default function DevCopyDagPage({ userProfile }) {
                   </label>
                 </div>
                 <div className="dev-meta-generator-actions">
-                  <button className="btn btn-primary" onClick={handleRun} disabled={running || !status?.airflow?.configured || !canRunNow || targetSchemaBlocked}>
+                  <button className="btn btn-primary" onClick={handleRun} disabled={running || dagIsActive || batchRunning || batchPending || !status?.airflow?.configured || !canRunNow || targetSchemaBlocked}>
                     {running ? "Запускаем DAG..." : "Запустить DEV copy DAG"}
                   </button>
                   <span className="muted">
@@ -282,9 +294,9 @@ export default function DevCopyDagPage({ userProfile }) {
                   Окно запуска: {copyWindow?.allowed_from || "08:00"} - {copyWindow?.allowed_to || "21:00"} (МСК)
                   {copyWindow ? `, сейчас ${copyWindow.allowed ? "запуск разрешен" : "запуск недоступен"}` : ""}
                 </div>
+                </div>
               </div>
             </div>
-          ) : null}
 
           {activeTool === "check" ? (
             <div className="dev-copy-section">

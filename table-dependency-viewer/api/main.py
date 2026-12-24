@@ -36,7 +36,7 @@ from itertools import combinations
 from zoneinfo import ZoneInfo
 from io import BytesIO
 import threading
-from uuid import uuid4
+from uuid import uuid4, UUID
 from posixpath import join as posix_join
 from urllib import parse as urlparse
 
@@ -410,6 +410,7 @@ class DevMetaDagStatusPayload(BaseModel):
 
 
 class DevCopyDagPayload(BaseModel):
+    request_id: Optional[UUID] = None
     source_table_schema: str
     source_table_name: str
     target_table_schema: str
@@ -4469,9 +4470,11 @@ def run_admin_dev_copy_dag(payload: DevCopyDagPayload, request: Request):
                 **values,
                 "author": user.email,
             },
+            **({'dag_run_id': 'dev_copy__' + str(payload.request_id)}
+               if getattr(payload, 'request_id', None) else {}),
         )
         dag_run_id = str(((data.get("response") or {}).get("dag_run_id") or "")).strip()
-        if dag_run_id:
+        if dag_run_id and not data.get('reused'):
             _watch_airflow_completion(
                 user=user,
                 dag_id=DEV_COPY_DAG_ID,

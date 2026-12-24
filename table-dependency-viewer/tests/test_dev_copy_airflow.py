@@ -56,6 +56,19 @@ class DevCopyAirflowTests(unittest.TestCase):
         self.assertEqual(watch['airflow_username'], kwargs['username'])
         self.assertEqual(watch['airflow_password'], kwargs['password'])
 
+    def test_stable_request_id_reuses_run_without_duplicate_notification_watcher(self):
+        h = self.handlers()
+        h['trigger_airflow_parametrized_dag'].return_value = {
+            'response': {'dag_run_id': 'stable-run'}, 'reused': True,
+        }
+        payload = SimpleNamespace(source_table_schema='dm', source_table_name='a',
+                                  target_table_schema='dm', target_table_name='a', where='',
+                                  request_id='ad9637e8-31f0-42f0-b688-d08f80c3014b')
+        h['run_admin_dev_copy_dag'](payload, None)
+        self.assertEqual(h['trigger_airflow_parametrized_dag'].call_args.kwargs['dag_run_id'],
+                         'dev_copy__' + payload.request_id)
+        h['_watch_airflow_completion'].assert_not_called()
+
     def test_copy_status_and_out_of_window_stop_use_same_current_airflow(self):
         h = self.handlers()
         h['_get_dev_copy_window_status'] = lambda: {'allowed': False, 'allowed_from': '08:00', 'allowed_to': '21:00'}

@@ -1398,12 +1398,18 @@ def trigger_airflow_parametrized_dag(
     username: str,
     password: str,
     conf: dict[str, Any],
+    dag_run_id: str | None = None,
 ) -> dict[str, Any]:
     if not airflow_base_url:
         raise ValueError("Airflow DEV не настроен")
     resolved_dag_id = str(dag_id or "").strip()
     if not resolved_dag_id:
         raise ValueError("Не настроен dag_id для запуска")
+    if dag_run_id:
+        return _trigger_airflow_with_run_id(
+            airflow_base_url=airflow_base_url, dag_id=resolved_dag_id,
+            username=username, password=password, conf=conf, dag_run_id=dag_run_id,
+        )
 
     dag_url = f"{airflow_base_url.rstrip('/')}/api/v1/dags/{resolved_dag_id}"
     dag_info = _airflow_json_request(
@@ -1456,6 +1462,62 @@ def trigger_airflow_parametrized_dag(
         "auto_unpaused": auto_unpaused,
         "was_paused": was_paused,
     }
+
+
+def _trigger_airflow_with_run_id(
+    *, airflow_base_url, dag_id, username, password, conf, dag_run_id,
+):
+    """Recover a copy submission after a lost response without starting another run."""
+    from urllib.parse import quote
+
+    dag_url = airflow_base_url.rstrip('/') + '/api/v1/dags/' + quote(dag_id, safe='')
+    run_url = dag_url + '/dagRuns/' + quote(dag_run_id, safe='')
+
+    def request(url, **kwargs):
+        return _airflow_json_request(
+            url=url, username=username, password=password, timeout=20, **kwargs,
+        )
+
+    def matching(run):
+        if run.get('dag_run_id') != dag_run_id or run.get('conf') != (conf or {}):
+            raise ValueError('Номер запуска уже используется с другими параметрами или другим пользователем')
+        return run
+
+    info = request(dag_url)
+    was_paused = bool(info.get('is_paused'))
+    auto_unpaused = False
+    try:
+        existing = matching(request(run_url))
+    except ValueError as exc:
+        if not str(exc).startswith('Airflow вернул 404:'):
+            raise
+        existing = None
+    if was_paused and (existing is None or existing.get('state') in {'queued', 'running'}):
+        request(dag_url, method='PATCH', payload={'is_paused': False})
+        auto_unpaused = True
+
+    def result(run, reused):
+        return dict(dag_id=dag_id, response=run, auto_unpaused=auto_unpaused,
+                    was_paused=was_paused, reused=reused)
+
+    if existing is not None:
+        return result(existing, True)
+    try:
+        data = request(dag_url + '/dagRuns', method='POST',
+                       payload={'dag_run_id': dag_run_id, 'conf': conf or {}})
+        matching(data)
+    except Exception as original:
+        try:
+            data = matching(request(run_url))
+        except Exception:
+            if auto_unpaused:
+                try:
+                    request(dag_url, method='PATCH', payload={'is_paused': True})
+                except Exception:
+                    pass
+            raise original
+        return result(data, str(original).startswith('Airflow вернул 409:'))
+    return result(data, False)
 
 
 def get_airflow_dev_dag_status(

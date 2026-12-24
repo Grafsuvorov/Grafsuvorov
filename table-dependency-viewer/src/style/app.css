@@ -17269,3 +17269,8 @@ html[data-theme="light"] .prototype-toggle-card:hover {
 .dev-copy-state-success { color: var(--success-color, #34b981); }
 .dev-copy-state-failed, .dev-copy-state-poll_error, .dev-copy-state-launch_error { color: var(--danger-color, #ef7787); }
 .dev-copy-section[hidden] { display: none; }
+.airflow-task-error p { margin: 8px 0; }
+.airflow-task-error details { margin: 12px 0; }
+.airflow-task-error summary { cursor: pointer; }
+.airflow-task-error .dev-copy-failed-log { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.airflow-error-action { font-weight: 500; }

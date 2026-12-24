@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { devMetaApi } from "../api/devMeta.js";
 import { metaWorkspaceApi } from "../api/metaWorkspace.js";
 import { formatRuDateTime } from "../utils/datetime.js";
+import AirflowTaskErrors from "./AirflowTaskErrors.jsx";
 import DagLoadingMiniGame from "./DagLoadingMiniGame.jsx";
 
 const DEV_META_CLICK_SCHEMAS = ["dm", "dm_view", "dm_calc", "dds", "ods", "stg", "dict_dds", "dict_stg"];
@@ -793,11 +794,7 @@ export default function DevMetaAdminPage({
                     <strong>{dagStatus.dag_run_state || "—"}</strong>
                   </div>
                 </div>
-                {dagStatus.failed_tasks?.length ? (
-                  <div className="dev-meta-dag-failed">
-                    Ошибки: {dagStatus.failed_tasks.map((task) => `${task.task_id} (${task.state})`).join(", ")}
-                  </div>
-                ) : null}
+                <AirflowTaskErrors tasks={dagStatus.failed_tasks} />
                 <DagLoadingMiniGame active={dagIsActive} />
               </div>
             )}

@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import AirflowTaskErrors from './AirflowTaskErrors.jsx';
 import {devCopyApi} from '../api/devCopy.js';
 import {parseCopyList, copyRequestId, copyTerminal, runCopyQueue} from '../utils/devCopyQueue.js';
 
@@ -42,7 +43,7 @@ export default function DevCopyBatchPanel({email, disabled, onBusyChange, onPend
     {rows.length > 0 && <>
       <p>Обработано {rows.filter(copyTerminal).length} из {rows.length} · Загружено {rows.filter(r => r.state === 'success').length} · Ошибок {rows.filter(r => r.state === 'failed').length}</p>
       <div className="dev-copy-batch-table"><table><thead><tr><th>PROD</th><th>DEV</th><th>Статус</th></tr></thead><tbody>{rows.map(row => <tr key={row.request_id}>
-        <td>{row.payload.source_table_schema}.{row.payload.source_table_name}</td><td>{row.payload.target_table_schema}.{row.payload.target_table_name}</td><td><span className={`dev-copy-state dev-copy-state-${row.state}`}>{labels[row.state] || row.state}</span>{row.error && <div className="login-error">{row.error}</div>}</td>
+        <td>{row.payload.source_table_schema}.{row.payload.source_table_name}</td><td>{row.payload.target_table_schema}.{row.payload.target_table_name}</td><td><span className={`dev-copy-state dev-copy-state-${row.state}`}>{labels[row.state] || row.state}</span>{row.error && <div className="login-error">{row.error}</div>}{row.run?.failed_tasks?.length > 0 && <AirflowTaskErrors tasks={row.run.failed_tasks} />}</td>
       </tr>)}</tbody></table></div>
     </>}
     <div className="dev-meta-generator-actions">

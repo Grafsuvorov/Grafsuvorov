@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { devCopyApi } from "../api/devCopy.js";
 import { formatRuDateTime } from "../utils/datetime.js";
 import DevCopyBatchPanel, {savedCopyQueue} from "./DevCopyBatchPanel.jsx";
+import AirflowTaskErrors from "./AirflowTaskErrors.jsx";
 import DagLoadingMiniGame from "./DagLoadingMiniGame.jsx";
 
 export default function DevCopyDagPage({ userProfile }) {
@@ -394,25 +395,7 @@ export default function DevCopyDagPage({ userProfile }) {
                 <strong>{dagStatus.logical_date ? formatRuDateTime(dagStatus.logical_date) : "—"}</strong>
               </div>
             </div>
-            {dagStatus.failed_tasks?.length ? (
-              <div className="dev-meta-dag-failed">
-                <div>Ошибки:</div>
-                <div className="dev-copy-failed-list">
-                  {dagStatus.failed_tasks.map((task) => (
-                    <div key={`${task.task_id}:${task.try_number || 0}`} className="dev-copy-failed-item">
-                      <div className="dev-copy-failed-head">
-                        <strong>{task.task_id}</strong> <span>({task.state})</span>
-                      </div>
-                      {task.error_excerpt ? (
-                        <pre className="dev-copy-failed-log">{task.error_excerpt}</pre>
-                      ) : (
-                        <div className="muted">Подробный текст ошибки Airflow не вернул.</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+            <AirflowTaskErrors tasks={dagStatus.failed_tasks} />
             {dagStatus.window_message ? (
               <div className="dev-meta-dag-failed">{dagStatus.window_message}</div>
             ) : null}
@@ -437,25 +420,7 @@ export default function DevCopyDagPage({ userProfile }) {
                 <strong>{schemaSyncDagStatus.logical_date ? formatRuDateTime(schemaSyncDagStatus.logical_date) : "—"}</strong>
               </div>
             </div>
-            {schemaSyncDagStatus.failed_tasks?.length ? (
-              <div className="dev-meta-dag-failed">
-                <div>Ошибки:</div>
-                <div className="dev-copy-failed-list">
-                  {schemaSyncDagStatus.failed_tasks.map((task) => (
-                    <div key={`${task.task_id}:${task.try_number || 0}`} className="dev-copy-failed-item">
-                      <div className="dev-copy-failed-head">
-                        <strong>{task.task_id}</strong> <span>({task.state})</span>
-                      </div>
-                      {task.error_excerpt ? (
-                        <pre className="dev-copy-failed-log">{task.error_excerpt}</pre>
-                      ) : (
-                        <div className="muted">Подробный текст ошибки Airflow не вернул.</div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+            <AirflowTaskErrors tasks={schemaSyncDagStatus.failed_tasks} />
             <DagLoadingMiniGame active={schemaSyncDagIsActive} />
           </div>
         )}

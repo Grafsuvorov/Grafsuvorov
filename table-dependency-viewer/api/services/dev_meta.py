@@ -20,6 +20,7 @@ import yaml
 from sqlalchemy import create_engine, text
 
 from ..config import TABLE_ENTITIES_META, TABLE_TABLES_META
+from .airflow_errors import error_excerpt, explain_airflow_failure
 
 
 LOCK_TABLE_SQL = """
@@ -883,28 +884,7 @@ def _airflow_text_request(
 
 
 def _extract_airflow_error_excerpt(log_text: str) -> str | None:
-    lines = [line.rstrip() for line in str(log_text or "").splitlines() if str(line or "").strip()]
-    if not lines:
-        return None
-    priority_markers = (
-        "airflowexception",
-        "traceback",
-        "exception:",
-        "error:",
-        "failed",
-    )
-    selected: list[str] = []
-    for line in reversed(lines):
-        lower_line = line.lower()
-        if any(marker in lower_line for marker in priority_markers):
-            selected.append(line.strip())
-        if len(selected) >= 6:
-            break
-    if not selected:
-        selected = [line.strip() for line in lines[-6:]]
-    selected.reverse()
-    excerpt = "\n".join(item for item in selected if item)
-    return excerpt[:2000] if excerpt else None
+    return error_excerpt(log_text)
 
 
 def get_dev_meta_files(
@@ -1549,24 +1529,37 @@ def get_airflow_dev_dag_status(
             "task_id": task.get("task_id"),
             "state": task.get("state"),
             "try_number": task.get("try_number"),
+            "map_index": task.get("map_index", -1),
         }
         for task in (task_data.get("task_instances") or [])
         if task.get("state") in {"failed", "upstream_failed"}
     ]
+
+    # Surface the original failure before the dependent steps it prevented.
+    failed_tasks.sort(key=lambda task: task["state"] == "upstream_failed")
+    from urllib.parse import quote, urlencode
 
     for task in failed_tasks:
         task_id = str(task.get("task_id") or "").strip()
         try_number = task.get("try_number") or 1
         if not task_id:
             continue
-        log_url = f"{task_url}/{task_id}/logs/{try_number}"
-        log_text = _airflow_text_request(
-            url=log_url,
-            username=username,
-            password=password,
-            timeout=20,
-        )
+        log_query = {"map_index": task["map_index"]} if task.get("map_index", -1) is not None and task["map_index"] >= 0 else {}
+        log_url = f"{task_url}/{quote(task_id, safe='')}/logs/{try_number}"
+        if log_query:
+            log_url += "?" + urlencode(log_query)
+        log_text = ""
+        if task["state"] == "failed":
+            log_text = _airflow_text_request(
+                url=log_url, username=username, password=password, timeout=20,
+            )
         task["error_excerpt"] = _extract_airflow_error_excerpt(log_text)
+        task["error_summary"] = explain_airflow_failure(log_text, state=task["state"], task_id=task_id)
+        task["log_url"] = (
+            f"{base_url}/dags/{quote(dag_id, safe='')}/grid?" + urlencode({
+                "dag_run_id": dag_run_id, "task_id": task_id, "tab": "logs", **log_query,
+            })
+        )
 
     auto_paused_back = False
     if auto_unpaused and str(dag_run_state or "").lower() in {"success", "failed"} and not dag_info.get("is_paused"):

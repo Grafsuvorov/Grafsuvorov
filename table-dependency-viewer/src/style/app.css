@@ -17254,3 +17254,8 @@ html[data-theme="light"] .prototype-toggle-card:hover {
   body:has(.assistant-shell.open) .prototype-run-notice { visibility: hidden; }
 }
 @media (max-width: 700px) { .prototype-run-notice { left: 16px; bottom: 16px; } }
+
+.prototype-entity-move { margin-top: 12px; padding: 12px; border: 1px solid var(--border-color, #94a3b840); border-radius: 10px; }
+.prototype-entity-move-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 14px; }
+.prototype-entity-move-fields p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
+@media(max-width:640px) { .prototype-entity-move-fields { grid-template-columns: 1fr; } }

@@ -14,7 +14,7 @@ def entity_names(value):
     result = []
     seen = set()
     for name in str(value or "").split(","):
-        name = name.strip()
+        name = name.strip().upper()
         if name and name.lower() not in seen:
             seen.add(name.lower())
             result.append(name)

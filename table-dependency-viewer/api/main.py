@@ -1053,6 +1053,9 @@ def _prototype_multi_issue_description(
                 f"**Время выполнения SQL:** {_format_duration(item.get('duration_sec'))}",
             ]
         )
+        if item.get('_entity_move'):
+            move=item['_entity_move']
+            lines.append(f"**Перенос объекта:** {move['source']} → {move['target']}. Переместить файлы объекта и обновить пути SQL/YAML; остальные объекты исходной сущности не изменять.")
         if item_stands:
             lines.append(f"**Стенды:** {', '.join(item_stands)}")
         if str(item.get("comment") or "").strip():
@@ -1109,6 +1112,7 @@ def _prototype_review_attachment_name(review_item: dict[str, Any]) -> str:
 
 
 def _prototype_review_collect_target_sql(target_fqn: str, files: list[dict[str, Any]]) -> dict[str, str]:
+    from api.services.prototype_review import _split_sql_statements
     target_norm = _normalize_fqn(target_fqn)
     recreate_parts: list[str] = []
     insert_parts: list[str] = []
@@ -1121,18 +1125,10 @@ def _prototype_review_collect_target_sql(target_fqn: str, files: list[dict[str, 
             continue
         statements = [
             str(statement).strip()
-            for statement in (file_item.get("statements") or [])
+            for statement in (file_item.get("statements") or _split_sql_statements(sql_text))
             if str(statement).strip()
         ]
-        if "recreate" in path_value:
-            recreate_parts.append(sql_text)
-            continue
-        if "insert" in path_value:
-            insert_parts.append(sql_text)
-            continue
-        if "truncate" in path_value:
-            truncate_parts.append(sql_text)
-            continue
+        filename=path_value.rsplit('/',1)[-1]
         statement_recreate: list[str] = []
         statement_insert: list[str] = []
         statement_truncate: list[str] = []
@@ -1142,8 +1138,12 @@ def _prototype_review_collect_target_sql(target_fqn: str, files: list[dict[str, 
             # Put the delimiter on its own line to survive trailing -- comments.
             statement = str(statement).strip().rstrip(";") + "\n;"
             statement_without_comments = _strip_sql_comments(statement)
+            if re.match(r'^\s*do\s+\$',statement_without_comments,re.I):
+                statement_insert.append(statement)
+                continue
             assigned = False
             normalized_targets: set[str] = set()
+            other_targets: set[str] = set()
             for pattern in TARGET_PATTERNS:
                 for match in pattern.finditer(statement_without_comments):
                     normalized = _normalize_fqn(match.group(1))
@@ -1157,6 +1157,7 @@ def _prototype_review_collect_target_sql(target_fqn: str, files: list[dict[str, 
             for pattern in DROP_TARGET_PATTERNS:
                 for match in pattern.finditer(statement_without_comments):
                     normalized = _normalize_fqn(match.group(1))
+                    if normalized:other_targets.add(normalized)
                     if normalized == target_norm:
                         statement_recreate.append(statement)
                         assigned = True
@@ -1185,16 +1186,29 @@ def _prototype_review_collect_target_sql(target_fqn: str, files: list[dict[str, 
                 assigned = True
             for pattern in COMMENT_TARGET_PATTERNS:
                 for match in pattern.finditer(statement_without_comments):
+                    if _normalize_relation_ref(match.group(1)):other_targets.add(_normalize_relation_ref(match.group(1)))
                     if _normalize_relation_ref(match.group(1)) == target_norm:
                         statement_recreate.append(statement)
                         assigned = True
                         break
+            ddl_target=re.search(r'\b(?:alter\s+table|(?:grant|revoke)\b[^;]*?\bon(?:\s+table)?|create\s+(?:unique\s+)?index\b[^;]*?\bon)\s+([^\s;(]+)',statement_without_comments,re.I)
+            if ddl_target:
+                ddl_fqn=_normalize_fqn(ddl_target.group(1))
+                if ddl_fqn:other_targets.add(ddl_fqn)
+                if ddl_fqn==target_norm:
+                    statement_recreate.append(statement);assigned=True
             # Preparation statements for a one-object script (temporary
             # tables, their INSERTs and helper SQL) belong to the object's
             # calculation file. Dropping them made generated ETL bundles fail
             # later with missing pg_temp relations.
             if not assigned:
-                statement_insert.append(statement)
+                foreign={name for name in normalized_targets|mutation_targets|other_targets if not name.startswith('pg_temp.')}
+                if foreign and target_norm not in foreign:continue
+                if filename in {'recreate.sql','sql_query_recreate_init.sql'} or filename.endswith('_recreate.sql'):
+                    statement_recreate.append(statement)
+                elif filename in {'truncate.sql','sql_query_truncate.sql'} or filename.endswith('_truncate.sql'):
+                    statement_truncate.append(statement)
+                else:statement_insert.append(statement)
 
         if statement_recreate:
             recreate_parts.append("\n\n".join(statement_recreate))
@@ -1272,18 +1286,21 @@ def _prototype_review_refresh_yaml_identity(
     ]
     # Do not put Git network access in the task-creation path. The identity
     # of an existing object is verified directly against tables_meta below.
-    bundle = init_entity_dev_meta_bundle(
-        engine=engine,
-        base_dir=BASE_DIR,
-        prod_root_value=ENTITY_META_DIR,
-        dev_root_value=DEV_ENTITY_META_DIR,
-        entity_name=entity_name,
-        schema_name=schema_name,
-        table_name=table_name,
-        key_attributes=key_attributes or None,
-        reserved_table_ids=reserved_table_ids,
-        prod_only=True,
-    )
+    move=item.get('_entity_move') or {}
+    if entity_name==move.get('target'):
+        generated=yaml.safe_load(move['source_yaml']) or {}
+        generated.update(entity_name=entity_name,entity_id=move['target_entity_id'],table_id=move['source_table_id'])
+        directory=_prototype_review_yaml_repo_path(entity_name,schema_name,table_name).rsplit('/',1)[0]
+        generated.update(sql_query_recreate_init=directory+'/sql_query_recreate_init.sql',
+            sql_query_insert_init=directory+'/sql_query_insert_init.sql',sql_query_truncate=directory+'/sql_query_truncate.sql')
+        if str(item.get('object_type') or generated.get('object_type') or '').upper()=='VIEW':
+            generated['sql_query_insert_init']=generated['sql_query_recreate_init'];generated['sql_query_truncate']=None
+        bundle={'exists':False,'yaml_content':_dump_yaml(generated)}
+    else:
+        bundle = init_entity_dev_meta_bundle(
+            engine=engine,base_dir=BASE_DIR,prod_root_value=ENTITY_META_DIR,dev_root_value=DEV_ENTITY_META_DIR,
+            entity_name=entity_name,schema_name=schema_name,table_name=table_name,key_attributes=key_attributes or None,
+            reserved_table_ids=reserved_table_ids,prod_only=True)
     try:
         generated_payload = yaml.safe_load(bundle.get("yaml_content") or "") or {}
         submitted_payload = yaml.safe_load(item.get("yaml_content") or "") or {}
@@ -1363,6 +1380,10 @@ def _prototype_review_prepare_yaml_for_issue(
     related_files: list[dict[str, Any]],
     reserved_table_ids: Optional[set[int]] = None,
 ) -> str:
+    move=item.get('_entity_move') or {}
+    moving=str(item.get('entity_name') or '').casefold()==str(move.get('target') or '').casefold()
+    if moving:
+        item={**item,'yaml_content':move['source_yaml']}
     yaml_content = _prototype_review_refresh_yaml_identity(
         item=item,
         reserved_table_ids=reserved_table_ids,
@@ -1370,6 +1391,18 @@ def _prototype_review_prepare_yaml_for_issue(
         # the run. Creating a task must not allocate a different table_id.
         preserve_submitted_table_id=True,
     )
+    if moving:
+        from .services.prototype_review_dbt import yaml_repo_path
+        source_payload=yaml.safe_load(move['source_yaml']) or {}
+        payload=yaml.safe_load(yaml_content) or {}
+        schema,table=item['target_fqn'].split('.',1)
+        payload['table_id']=move['source_table_id']
+        payload['entity_id']=move['target_entity_id']
+        old_directory=move.get('source_directory') or yaml_repo_path(move.get('source_canonical') or move['source'],schema.lower(),table).rsplit('/',1)[0]
+        for field in ('sql_query_recreate_init','sql_query_insert_init','sql_query_truncate'):
+            previous=source_payload.get(field)
+            if previous and old_directory+'/' not in str(previous):payload[field]=previous
+        yaml_content=_dump_yaml(payload)
     target_fqn = str(item.get("target_fqn") or "").strip().lower()
     entity_name = str(item.get("entity_name") or "").strip()
     schema_name, table_name = target_fqn.split(".", 1)
@@ -1388,7 +1421,7 @@ def _prototype_review_prepare_yaml_for_issue(
         schema_name=schema_name,
         table_name=table_name,
         key_attributes=key_attributes,
-        source_object_key=None,
+        source_object_key=(move['source']+'/'+schema_name+'/'+table_name) if moving else None,
         yaml_content=yaml_content,
         recreate_sql=sql_bundle.get("recreate_sql", ""),
         insert_sql=sql_bundle.get("insert_sql", ""),
@@ -1396,6 +1429,11 @@ def _prototype_review_prepare_yaml_for_issue(
         dev_database_url=DEV_DATABASE_URL,
     )
     normalized_yaml = str((validation.get("normalized") or {}).get("yaml_content") or yaml_content)
+    if moving:
+        normalized=yaml.safe_load(normalized_yaml) or {}
+        for field in ('sql_query_recreate_init','sql_query_insert_init','sql_query_truncate'):
+            if field in payload:normalized[field]=payload[field]
+        normalized_yaml=_dump_yaml(normalized)
     if item.get("sql_variant_mode") == "separate":
         original = yaml.safe_load(yaml_content) or {}
         normalized = yaml.safe_load(normalized_yaml) or {}
@@ -1767,8 +1805,54 @@ def _prototype_issue_delivery_dependencies() -> PrototypeIssueDeliveryDependenci
     )
 
 
+def _prototype_prepare_entity_move(item, *, mode):
+    from .services.prototype_entity_move import prepare_entity_move
+    from .services.prototype_review_dbt import sorted_entity_names
+    from .services.entity_dev_meta import _lookup_entity_id, read_entity_dev_meta_bundle, _resolve_root
+    source=sorted_entity_names(item.get('move_from_entity'))
+    target=sorted_entity_names(item.get('move_to_entity'))
+    if len(source)!=1 or len(target)!=1:raise ValueError('Для переноса укажите одну исходную и одну новую сущность')
+    schema,table=item['target_fqn'].split('.',1)
+    if mode=='ohd':
+        from .services.dbt_metadata_layout import MetadataRepository
+        settings=ohd_settings()
+        repository=MetadataRepository(project=_parse_gitlab_project(settings['project']),token=settings['token'],
+            api_url=settings['api_url'],ssl_verify=settings['ssl_verify'],ref='main')
+        found=repository.find(schema,table)
+        names=(found['registry'].get('relation') or {}).get('entity') or [] if found else []
+        return prepare_entity_move(item,mode=mode,existing_entities=names)
+    from .services.prototype_review_item import _order_meta_variants
+    variants=_order_meta_variants(_prototype_find_meta_variants_by_fqn(item['target_fqn']))
+    names=[row['entity_name'] for row in variants if row.get('entity_name')]
+    if source[0] not in {name.upper() for name in names}:raise ValueError('Объект не найден в исходной сущности '+source[0])
+    original=next((name for name in names if name.upper()==source[0]),source[0])
+    try:
+        bundle=read_entity_dev_meta_bundle(base_dir=BASE_DIR,root_value=ENTITY_META_DIR,entity_name=original,schema_name=schema,table_name=table)
+        bundle['exists']=True
+    except FileNotFoundError:
+        from .services.meta_workspace import _find_gp_object_dir_by_fqn
+        metadata_root=_resolve_root(BASE_DIR,ENTITY_META_DIR)
+        source_dir=_find_gp_object_dir_by_fqn(worktree_dir=metadata_root.parent,entity_git_root_value=metadata_root.name,
+            schema_name=schema,table_name=table,entity_name=original)
+        bundle={'exists':True,'yaml_content':(source_dir/'meta_data_file.yaml').read_text(encoding='utf-8'),'path':str(source_dir)}
+    source_file=Path(bundle.get('path') or '')/'meta_data_file.yaml'
+    if source_file.is_file():bundle['yaml_content']=source_file.read_text(encoding='utf-8')
+    result=prepare_entity_move(item,mode=mode,existing_entities=names,source_bundle=bundle,
+        target_entity_id=_lookup_entity_id(engine,target[0]),on_dbt=DbtEntityLookup(engine))
+    result['_entity_move']['source_canonical']=original
+    result['_entity_move']['source_yaml_snapshot']=bundle['yaml_content'] if source_file.is_file() else None
+    if source_file.is_file():
+        local_root=_resolve_root(BASE_DIR,ENTITY_META_DIR)
+        result['_entity_move']['source_directory']=(Path(ENTITY_META_GIT_META_ROOT)/source_file.parent.resolve().relative_to(local_root.resolve())).as_posix()
+    with engine.connect() as conn:source_id=get_table_id_by_fqn(conn,schema,table,original)
+    if not source_id:raise ValueError('Не найден table_id исходного объекта; перенос остановлен')
+    result['_entity_move']['source_table_id']=int(source_id)
+    return result
+
+
 def _prototype_issue_workflow_dependencies() -> PrototypeIssueWorkflowDependencies:
     return PrototypeIssueWorkflowDependencies(
+        prepare_entity_move=_prototype_prepare_entity_move,
         load_bundle=load_merge_request_sql_bundle,
         parse_task=parse_prototype_task_text,
         prepare_yaml=_prototype_review_prepare_yaml_for_issue,

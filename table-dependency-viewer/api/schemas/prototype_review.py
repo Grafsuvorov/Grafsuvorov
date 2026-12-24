@@ -49,6 +49,8 @@ class PrototypeReviewYamlRefreshPayload(PrototypeReviewModePayload):
 
 
 class PrototypeReviewItemPayload(BaseModel):
+    move_from_entity: Optional[str] = None
+    move_to_entity: Optional[str] = None
     sql_fingerprint: Optional[str] = None
     sql_variant_mode: Optional[str] = None
     variant_key: Optional[str] = None

@@ -1100,6 +1100,7 @@ def _find_gp_object_dir_by_fqn(
     entity_git_root_value: str,
     schema_name: str,
     table_name: str,
+    entity_name: str | None = None,
 ) -> Path:
     root_rel = Path(str(entity_git_root_value or "").strip().strip("/"))
     if root_rel.is_absolute() or not root_rel.parts or ".." in root_rel.parts:
@@ -1128,10 +1129,11 @@ def _find_gp_object_dir_by_fqn(
                 continue
             payload_schema = str(payload.get("table_schema") or "").strip().strip('"').lower()
             payload_table = str(payload.get("table_name") or "").strip().strip('"').lower()
-            if payload_schema == schema_norm and payload_table == table_norm:
+            entity_matches=entity_name is None or str(payload.get('entity_name') or '').strip().casefold()==entity_name.strip().casefold()
+            if payload_schema == schema_norm and payload_table == table_norm and entity_matches:
                 matches.append(yaml_path.parent)
     if not matches:
-        raise ValueError(f"Объект `{schema_name}.{table_name}` не найден в основном ETL-каталоге")
+        raise MetaWorkspaceObjectNotFoundError(f"Объект `{schema_name}.{table_name}` не найден в основном ETL-каталоге")
     if len(matches) > 1:
         variants = ", ".join(str(path.relative_to(metadata_root)) for path in matches)
         raise ValueError(f"Объект `{schema_name}.{table_name}` найден в нескольких сущностях: {variants}")
@@ -1218,6 +1220,47 @@ def delete_meta_workspace_branch_gp_object(
     return result
 
 
+def _move_gp_object_directory(*, worktree_dir, entity_git_root_value, schema_name, table_name,
+                              source_entity, destination, yaml_content, source_yaml_snapshot=None):
+    root=worktree_dir.resolve();destination=destination.resolve()
+    if root not in destination.parents:raise ValueError('Некорректный путь переноса')
+    try:
+        source=_find_gp_object_dir_by_fqn(worktree_dir=root,entity_git_root_value=entity_git_root_value,
+            schema_name=schema_name,table_name=table_name,entity_name=source_entity)
+    except MetaWorkspaceObjectNotFoundError:
+        # A push can succeed before its response is lost. Resume only the same moved identity.
+        existing=yaml.safe_load((destination/'meta_data_file.yaml').read_text(encoding='utf-8')) if (destination/'meta_data_file.yaml').is_file() else {}
+        requested=yaml.safe_load(yaml_content) or {}
+        if existing and all(existing.get(key)==requested.get(key) for key in ('table_id','entity_name','table_schema','table_name')):return []
+        raise
+    if source.resolve()==destination:raise ValueError('Исходный и целевой каталоги совпадают')
+    if destination.exists():raise ValueError('Целевой каталог объекта уже существует: '+destination.relative_to(root).as_posix())
+    if any(path.is_symlink() for path in source.rglob('*')):raise ValueError('Перенос объекта с символическими ссылками не поддерживается')
+    current=(source/'meta_data_file.yaml').read_text(encoding='utf-8')
+    if source_yaml_snapshot is not None and current!=source_yaml_snapshot:
+        raise BranchRevisionConflictError('Исходный YAML изменился после проверки. Обновите review перед переносом')
+    old=source.relative_to(root).as_posix();new=destination.relative_to(root).as_posix()
+    updates={}
+    metadata_root=(root/entity_git_root_value).resolve()
+    for path in metadata_root.rglob('*'):
+        if not path.is_file() or path.is_symlink():continue
+        if path.suffix.lower() not in {'.yaml','.yml','.sql'}:continue
+        if path.suffix.lower()=='.sql' and source not in path.parents:continue
+        content=path.read_text(encoding='utf-8')
+        rewritten=content.replace(old+'/',new+'/')
+        if rewritten!=content:updates[path]=rewritten
+    changed=[]
+    for path in source.rglob('*'):
+        if path.is_file():
+            changed.extend([path.relative_to(root).as_posix(),(destination/path.relative_to(source)).relative_to(root).as_posix()])
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    shutil.move(str(source),str(destination))
+    for path,content in updates.items():
+        actual=destination/path.relative_to(source) if source in path.parents else path
+        actual.write_text(content,encoding='utf-8');changed.append(actual.relative_to(root).as_posix())
+    return sorted(set(changed))
+
+
 def save_meta_workspace_branch_gp_bundle(
     *,
     git_repo_value: str,
@@ -1237,6 +1280,9 @@ def save_meta_workspace_branch_gp_bundle(
     task_id: str,
     author: str,
     expected_revision: dict[str, Any] | None = None,
+    move_from_entity: str | None = None,
+    source_yaml_snapshot: str | None = None,
+    script_kinds: list[str] | None = None,
 ) -> dict[str, Any]:
     if not git_repo_value:
         raise ValueError("Не настроен ENTITY_META_GIT_REPO")
@@ -1251,7 +1297,8 @@ def save_meta_workspace_branch_gp_bundle(
         raise ValueError("Укажите сущность, схему и таблицу")
 
     git_repo_root = Path(git_repo_value).resolve()
-    table_directory = _object_directory_name(table_name_norm) or table_name_norm.strip().strip("/")
+    table_directory = _object_directory_name(table_name_norm)
+    if not table_directory:raise ValueError('Невозможно сформировать безопасный каталог таблицы')
     object_rel = Path(entity_git_root_value) / entity_name_norm / schema_name_norm / table_directory
     branch_ref, worktree_dir = _ensure_branch_workspace(
         git_repo_root=git_repo_root,
@@ -1262,14 +1309,20 @@ def save_meta_workspace_branch_gp_bundle(
         author=author,
     )
     committed = False
+    extra_move_paths=[]
+    written_names=[]
 
     def _save_bundle():
         nonlocal committed
         _assert_branch_gp_revision_matches(git_repo_root, "HEAD", object_rel, expected_revision, cwd=worktree_dir)
 
         object_dir = (worktree_dir / object_rel).resolve()
-        if not str(object_dir).startswith(str(worktree_dir.resolve())):
+        if worktree_dir.resolve() not in object_dir.parents:
             raise ValueError("Некорректный путь объекта")
+        if move_from_entity:
+            extra_move_paths.extend(_move_gp_object_directory(worktree_dir=worktree_dir,
+                entity_git_root_value=entity_git_root_value,schema_name=schema_name_norm,table_name=table_name_norm,
+                source_entity=move_from_entity,destination=object_dir,yaml_content=yaml_content,source_yaml_snapshot=source_yaml_snapshot))
         object_dir.mkdir(parents=True, exist_ok=True)
 
         files_to_write = {
@@ -1278,6 +1331,10 @@ def save_meta_workspace_branch_gp_bundle(
             "sql_query_insert_init.sql": str(insert_sql or ""),
             "sql_query_truncate.sql": str(truncate_sql or ""),
         }
+        if script_kinds is not None:
+            allowed={'meta_data_file.yaml',*[{'recreate_sql':'sql_query_recreate_init.sql','insert_sql':'sql_query_insert_init.sql','truncate_sql':'sql_query_truncate.sql'}[kind] for kind in script_kinds]}
+            files_to_write={name:content for name,content in files_to_write.items() if name in allowed}
+        written_names.extend(files_to_write)
         for file_name, content in files_to_write.items():
             target_path = object_dir / file_name
             target_path.write_text(content, encoding="utf-8")
@@ -1301,7 +1358,7 @@ def save_meta_workspace_branch_gp_bundle(
             if str(replica_entity_name or "").strip()
             and str(replica_entity_name).strip().lower() != entity_name_norm.lower()
         ]
-        paths_to_stage = [object_rel, *replica_rels]
+        paths_to_stage = [object_rel, *replica_rels,*(Path(path) for path in extra_move_paths)]
         status_output = _run_workspace_git(
             git_repo_root,
             ["status", "--porcelain", "--", *(path.as_posix() for path in paths_to_stage)],
@@ -1330,18 +1387,16 @@ def save_meta_workspace_branch_gp_bundle(
         "base_branch": base_branch_norm,
         "object_key": f"{entity_name_norm}/{schema_name_norm}/{table_name_norm}",
         "path": object_rel.as_posix(),
-        "changed_files": sorted([
-            (object_rel / "meta_data_file.yaml").as_posix(),
-            (object_rel / "sql_query_recreate_init.sql").as_posix(),
-            (object_rel / "sql_query_insert_init.sql").as_posix(),
-            (object_rel / "sql_query_truncate.sql").as_posix(),
+        "changed_files": sorted(set([
+            *[(object_rel/name).as_posix() for name in written_names],
+            *extra_move_paths,
             *[
                 (Path(entity_git_root_value) / str(replica_entity_name).strip() / schema_name_norm / table_name_norm / "meta_data_file.yaml").as_posix()
                 for replica_entity_name in (replica_yaml_contents or {})
                 if str(replica_entity_name or "").strip()
                 and str(replica_entity_name).strip().lower() != entity_name_norm.lower()
             ],
-        ]),
+        ])),
         "committed": committed,
         "revision": _build_branch_gp_revision(git_repo_root, "HEAD", object_rel, cwd=worktree_dir),
         "workspace_path": str(worktree_dir),

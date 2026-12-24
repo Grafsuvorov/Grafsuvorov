@@ -1,0 +1,20 @@
+api/main.py
+api/schemas/prototype_review.py
+api/services/meta_workspace.py
+api/services/prototype_entity_move.py
+api/services/prototype_review_dbt.py
+api/services/prototype_review_delivery.py
+api/services/prototype_review_issue_delivery.py
+api/services/prototype_review_issue_workflow.py
+api/services/prototype_review_item.py
+api/services/prototype_review_variants.py
+api/services/stg_source_loader.py
+src/components/AdminPrototypeReviewPage.jsx
+src/components/PrototypeEntityMove.jsx
+src/components/PrototypeSourceLoadPanel.jsx
+src/components/PrototypeSqlVariantMapping.jsx
+src/utils/prototypeEntityMove.js
+src/style/app.css
+
+After active Prototype Reviews have finished:
+docker compose up -d --build api frontend

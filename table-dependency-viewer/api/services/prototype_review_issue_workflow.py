@@ -53,6 +53,7 @@ class PrototypeIssueWorkflowDependencies:
     release_date_field_name: str
     direction_field_name: str
     business_key_changed_field_name: str
+    prepare_entity_move: Callable[..., dict[str, Any]] | None = None
 
 
 def _split_entity_names(value: Any) -> list[str]:
@@ -60,7 +61,7 @@ def _split_entity_names(value: Any) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for part in str(value or "").split(","):
-        entity_name = part.strip()
+        entity_name = part.strip().upper()
         key = entity_name.lower()
         if entity_name and key not in seen:
             seen.add(key)
@@ -97,6 +98,8 @@ def create_prototype_review_issue(
         raise ValueError("Для общей задачи нужны выбранные STG-таблицы и проверенный MR. Задача не создана")
     review_items = [item.model_dump() if hasattr(item, "model_dump") else dict(item)
                     for item in getattr(payload, "review_items", [])]
+    for entry in [*review_items,*source_loads]:
+        entry['entity_name']=', '.join(_split_entity_names(entry.get('entity_name')))
     if ohd and any(getattr(i, "is_clickhouse_view", False) for i in payload.review_items):
         raise ValueError("В режиме ОХД поддерживается только dbt Greenplum без ClickHouse")
     validate_source_loads(source_loads, mode="ohd" if ohd else "khd", review_items=review_items)
@@ -161,6 +164,14 @@ def create_prototype_review_issue(
         raise ValueError("Режим ОХД поддерживает только dbt Greenplum, без ClickHouse")
     validate_review_sources(review_items, changed_files)
     validate_issue_variants(review_items, changed_files)
+    move_sources=set()
+    for item in review_items:
+        if item.get('move_from_entity') or item.get('move_to_entity'):
+            if not callable(dependencies.prepare_entity_move):raise ValueError('Перенос сущности не настроен')
+            item.update(dependencies.prepare_entity_move(item,mode='ohd' if ohd else 'khd'))
+            source_key=(item['target_fqn'].casefold(),item['_entity_move']['source'])
+            if source_key in move_sources:raise ValueError('Повторный перенос одного объекта из одной сущности')
+            move_sources.add(source_key)
     for item in review_items:
         item_paths = {
             str(value or "").strip()

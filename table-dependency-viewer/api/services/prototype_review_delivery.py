@@ -94,6 +94,7 @@ def publish_dbt_registry(
         item=items[0];target_fqn=item['target_fqn'];schema_name,table_name=target_fqn.split('.',1)
         old_files=repository.object_files(schema_name,table_name)
         names=sorted_entity_names([name for row in items for name in sorted_entity_names(row.get('entity_names') or row.get('entity_name'))])
+        entity_moves={row['_entity_move']['source']:row['_entity_move']['target'] for row in items if row.get('_entity_move')}
         object_type=str(item.get('object_type') or 'TABLE').upper()
         registry_only=schema_name.lower() in {'stg','dict_stg'} and any(row.get('source_load_sql') for row in items)
         previous_algorithms={content.strip() for path,content in old_files.items() if path.endswith('.sql')}
@@ -103,7 +104,7 @@ def publish_dbt_registry(
             for path in old_files:
                 if path.endswith(('.yml','.yaml')):
                     previous=repository.resolve(path,schema_name,table_name)['registry']['relation'].get('entity') or []
-                    names=sorted_entity_names([*names,*sorted_entity_names(previous)])
+                    names=sorted_entity_names([*names,*[entity_moves.get(name,name) for name in sorted_entity_names(previous)]])
         if not names:raise ValueError('Для размещения dbt-файлов укажите сущность '+target_fqn)
         sqls={}
         for row in items:
@@ -115,7 +116,8 @@ def publish_dbt_registry(
         if separate:
             for path,content in legacy_sqls.items():
                 parts=path.split('/')
-                owner=parts[-2] if parts[-2]!=schema_name else primary
+                owner=parts[-2].upper() if parts[-2]!=schema_name else primary
+                owner=entity_moves.get(owner,owner)
                 sqls.setdefault(owner,content)
             if primary not in sqls and sqls:
                 sqls[primary]=next(iter(sqls.values()))

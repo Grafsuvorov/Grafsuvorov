@@ -8,6 +8,8 @@ import { mergeReviewRetry, reviewItemNeedsRetry, reviewResultWithItems } from ".
 import { reviewItemProgress, reviewProgressSummary } from "../utils/prototypeReviewProgress.js";
 import BusinessDqPanel from "./BusinessDqPanel.jsx";
 import PrototypeSourceLoadPanel from "./PrototypeSourceLoadPanel.jsx";
+import PrototypeEntityMove from './PrototypeEntityMove.jsx';
+import {entityText,entityMoveError} from '../utils/prototypeEntityMove.js';
 import { sourceTaskWarning, combinedTaskLabel, taskCreationBlockReason, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
 const DEFAULT_FORM = {
@@ -93,13 +95,14 @@ function buildTaskText(form, linkedIssues) {
 
 function buildDraftItem(item) {
   const keyAttributesText = joinItems(item.key_attributes || []);
-  const entityNames = Array.isArray(item.entity_names) ? item.entity_names : [];
-  const entitiesText = entityNames.length ? entityNames.join(", ") : (item.entity_name || "");
+  const entityNames = Array.isArray(item.entity_names) ? item.entity_names.map(entityText) : splitItems(item.entity_name).map(entityText);
+  const entitiesText = entityText(entityNames.length ? entityNames.join(", ") : (item.entity_name || ""));
   return {
     ...item,
     entity_name: entitiesText,
     entity_names: entityNames,
     entity_names_label: entitiesText,
+    original_entity_names: item.original_entity_names || entityNames,
     key_attributes_text: keyAttributesText,
     scd_type: item.scd_type || "scd1",
     version_key_text: joinItems(item.version_key || []),
@@ -215,6 +218,7 @@ export default function AdminPrototypeReviewPage() {
   const unresolvedItemsCount = useMemo(
     () => reviewItemsDraft.filter((item) => (
       (!String(item.entity_name || "").trim())
+      || Boolean(entityMoveError(item))
       || (
         String(item.object_type || "TABLE").toUpperCase() === "TABLE"
         && (
@@ -325,7 +329,8 @@ export default function AdminPrototypeReviewPage() {
     setReviewItemsDraft((prev) => prev.map((item) => {
       if (item.item_id !== itemId) return item;
       if (field === "entity_name") {
-        return { ...item, entity_name: value, entity_names: splitItems(value), entity_names_label: value };
+        const normalized=entityText(value);
+        return { ...item, entity_name: normalized, entity_names: splitItems(normalized), entity_names_label: normalized };
       }
       if (field === "key_attributes_text") {
         const nextValue = String(value || "");
@@ -543,6 +548,8 @@ export default function AdminPrototypeReviewPage() {
           target_fqn: item.target_fqn,
           table_id: item.table_id ?? null,
           entity_name: String(item.entity_name || "").trim(),
+          move_from_entity: item.move_from_entity || null,
+          move_to_entity: item.move_to_entity || null,
           key_attributes: splitItems(item.key_attributes_text),
           scd_type: String(item.scd_type || "scd1").toLowerCase(),
           version_key: splitItems(item.version_key_text),
@@ -915,11 +922,12 @@ export default function AdminPrototypeReviewPage() {
                         <input
                           className="slow-entity-select"
                           value={item.entity_name || ""}
-                          readOnly={item.sql_variant_mode === "separate"}
+                          readOnly={item.sql_variant_mode === "separate" || Boolean(item.move_from_entity)}
                           onChange={(event) => handleReviewItemChange(item.item_id, "entity_name", event.target.value)}
                           placeholder="MANAGEMENT_REPORTING_1, MANAGEMENT_REPORTING_2"
                         />
                         {item.sql_variant_mode === "separate" && <span className="muted">Сущности этого алгоритма задаются в сопоставлении SQL выше. После изменения запустите review заново.</span>}
+                        <PrototypeEntityMove item={item} disabled={loading || creatingIssue || item.rechecking} onChange={changes=>setReviewItemsDraft(previous=>previous.map(row=>row.item_id===item.item_id?{...row,...changes}:row))}/>
                         </div>
                         {isTableObject ? (
                           <div className="prototype-step-field" style={{ margin: 0 }}>

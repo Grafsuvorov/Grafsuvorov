@@ -30,6 +30,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     return () => { active = false; };
   }, [form.target_schema, mode]);
   const change = (name, value) => {
+    if (name === 'entity_name') value = String(value || '').toUpperCase();
     if (name === "change_comment") {
       setForm(prev => ({ ...prev, change_comment: value }));
       if (generatedLoad.current) { generatedLoad.current = { ...generatedLoad.current, change_comment: value }; onReady(generatedLoad.current); }
@@ -65,6 +66,7 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
         callbacks.current.onReady(null);
         setForm((prev) => {
           const next = sourceDetailsForm(prev, details, touched.current);
+          next.entity_name=String(next.entity_name || '').toUpperCase();
           autoFields.current = Object.fromEntries(Object.keys(INITIAL).filter((field) => field !== "target_table" && next[field] !== prev[field]).map((field) => [field, next[field]]));
           return next;
         });

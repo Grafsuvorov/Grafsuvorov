@@ -288,8 +288,9 @@ class PrototypeIssueDeliveryTests(unittest.TestCase):
         self.assertEqual(comments[0]["issue_id"], "DWH-17")
         self.assertIn("MR с SQL объектов", comments[0]["text"])
 
-    def test_new_object_delivery_writes_only_yaml_files(self) -> None:
+    def test_new_object_delivery_writes_sql_bundle_and_replica_yaml(self) -> None:
         saved_files = []
+        saved_bundles=[]
 
         def forbidden(**_kwargs):
             raise AssertionError("Prototype Review must not publish SQL scripts")
@@ -304,8 +305,8 @@ class PrototypeIssueDeliveryTests(unittest.TestCase):
             }
 
         dependencies = PrototypeIssueDeliveryDependencies(
-            collect_target_sql=forbidden,
-            save_gp_bundle=forbidden,
+            collect_target_sql=_load_collect_target_sql(),
+            save_gp_bundle=lambda **kwargs: saved_bundles.append(kwargs) or {'branch_name':kwargs['branch_name']},
             save_file=save_file,
             delete_object=forbidden,
             create_meta_mr=lambda **_kwargs: {},
@@ -337,18 +338,22 @@ class PrototypeIssueDeliveryTests(unittest.TestCase):
                 "target_fqn": "dds.orders",
                 "entity_name": "ORDERS",
                 "is_new": True,
+                "paths":['dds/orders.sql'],
                 "yaml_content": "table_name: orders\n",
                 "replica_yaml_contents": {"ORDERS_ARCHIVE": "table_name: orders\n"},
             }],
-            bundle={"files": [{"path": "dds/orders.sql"}], "deleted_files": []},
+            bundle={"files": [{"path": "dds/orders.sql",'sql':'create table dds.orders (id int); insert into dds.orders select 1;'}], "deleted_files": []},
             user=SimpleNamespace(email="engineer@example.com", username="engineer"),
             dependencies=dependencies,
         )
 
         self.assertEqual([item["file_path"] for item in saved_files], [
-            "meta/ORDERS/dds/orders/meta_data_file.yaml",
             "meta/ORDERS_ARCHIVE/dds/orders/meta_data_file.yaml",
         ])
+        self.assertEqual(len(saved_bundles),1)
+        self.assertIn('create table dds.orders',saved_bundles[0]['recreate_sql'])
+        self.assertIn('insert into dds.orders',saved_bundles[0]['insert_sql'])
+        self.assertIn('TRUNCATE TABLE "dds"."orders"',saved_bundles[0]['truncate_sql'])
 
 
 class PrototypeIssueWorkflowTests(unittest.TestCase):

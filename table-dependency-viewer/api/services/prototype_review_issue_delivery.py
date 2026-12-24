@@ -10,6 +10,37 @@ from .prototype_review import infer_removed_table_targets
 from .stg_source_loader import source_load_entity_names, canonical_source_load_sql
 from .prototype_source_batch import source_load_items, source_dbt_items
 from .prototype_dbt_entities import entity_yaml, placeholder_scripts, source_delivery_groups
+import yaml
+
+
+def _publish_object_bundle(dependencies, *, item, entity, content, scripts, author, issue_id, branch_name):
+    schema,table=item['target_fqn'].split('.',1)
+    move=item.get('_entity_move') or {}
+    moving=entity==move.get('target')
+    extra={}
+    if moving:
+        directory=dependencies.yaml_repo_path(entity,schema.lower(),table).rsplit('/',1)[0]
+        payload=yaml.safe_load(content) or {}
+        extra=dict(move_from_entity=move.get('source_canonical') or move['source'],
+            source_yaml_snapshot=move.get('source_yaml_snapshot'),
+            script_kinds=[kind for kind,field in (('recreate_sql','sql_query_recreate_init'),('insert_sql','sql_query_insert_init'),('truncate_sql','sql_query_truncate'))
+                          if str(payload.get(field) or '').startswith(directory+'/')])
+    return dependencies.save_gp_bundle(git_repo_value=dependencies.entity_git_repo,
+        entity_git_root_value=dependencies.entity_git_root,workspace_root_value=dependencies.workspace_root,workspace_owner=author,
+        branch_name=branch_name,base_branch=dependencies.base_branch,entity_name=entity,schema_name=schema.lower(),table_name=table,
+        yaml_content=content,recreate_sql=scripts.get('recreate_sql',''),insert_sql=scripts.get('insert_sql',''),
+        truncate_sql=scripts.get('truncate_sql',''),task_id=issue_id,author=author,**extra)
+
+
+def _complete_scripts(dependencies,item,files):
+    scripts=dependencies.collect_target_sql(item['target_fqn'],files)
+    if item.get('_entity_move') and callable(dependencies.existing_etl_scripts):
+        existing=dependencies.existing_etl_scripts(item['_entity_move']['source_yaml'])
+        scripts={kind:scripts.get(kind) or existing.get(kind) or '' for kind in ('recreate_sql','insert_sql','truncate_sql')}
+    if not scripts.get('truncate_sql') and str(item.get('object_type') or 'TABLE').upper()=='TABLE':
+        schema,table=item['target_fqn'].split('.',1)
+        scripts['truncate_sql']='TRUNCATE TABLE "'+schema.replace('"','""')+'"."'+table.replace('"','""')+'";\n'
+    return scripts
 
 
 @dataclass(frozen=True)
@@ -138,6 +169,13 @@ def deliver_prototype_issue(
                                 quoted_table = physical_table.replace('"', '""')
                                 scripts["truncate_sql"] = f'TRUNCATE TABLE "{quoted_schema}"."{quoted_table}";'
                         content = entity_yaml(content, name, physical_schema, physical_table, directory)
+                        if name==(item.get('_entity_move') or {}).get('target'):
+                            saved=_publish_object_bundle(dependencies,item=item,entity=name,content=content,scripts=scripts,
+                                author=author,issue_id=issue_id,branch_name=branch_name)
+                            meta_files.append(dict(target_fqn=target_fqn,entity_name=name,file_path=directory,branch_name=branch_name,
+                                changed_files=saved.get('changed_files') or [],action='move',move_from_entity=item['_entity_move']['source']))
+                            meta_branch=branch_name
+                            continue
                         changed = []
                         for file_path, file_content in [(dependencies.yaml_repo_path(name, schema_name, table_name), content),
                             *[(directory + "/" + filename, scripts.get(kind)) for kind, filename in (
@@ -153,6 +191,25 @@ def deliver_prototype_issue(
                         meta_files.append({"target_fqn": target_fqn, "entity_name": name,
                             "file_path": directory, "branch_name": branch_name, "changed_files": changed})
                         meta_branch = branch_name
+                    continue
+                if item.get('is_new') or item.get('_entity_move'):
+                    paths=set(item.get('paths') or [item.get('path')])
+                    related=[file for file in bundle.get('files') or [] if file.get('path') in paths]
+                    for name,content in entity_yamls.items():
+                        directory=dependencies.yaml_repo_path(name,schema_name,table_name).rsplit('/',1)[0]
+                        moving=name==(item.get('_entity_move') or {}).get('target')
+                        if moving or (item.get('is_new') and name==entity_name):
+                            scripts=_complete_scripts(dependencies,item,related)
+                            saved=_publish_object_bundle(dependencies,item=item,entity=name,content=content,scripts=scripts,
+                                author=author,issue_id=issue_id,branch_name=branch_name)
+                        else:
+                            saved=dependencies.save_file(git_repo_value=dependencies.entity_git_repo,workspace_root_value=dependencies.workspace_root,
+                                workspace_owner=author,branch_name=branch_name,base_branch=dependencies.base_branch,
+                                file_path=dependencies.yaml_repo_path(name,schema_name,table_name),content=content,task_id=issue_id,author=author,expected_revision=None)
+                        meta_files.append(dict(target_fqn=target_fqn,entity_name=name,file_path=directory,branch_name=branch_name,
+                            changed_files=saved.get('changed_files') or [],action='move' if moving else 'create' if item.get('is_new') else 'update',
+                            move_from_entity=(item.get('_entity_move') or {}).get('source') if moving else None))
+                    meta_branch=branch_name
                     continue
                 # Ordinary reviews publish metadata only. Explicit alternative
                 # algorithms also deliver their own scoped SQL below.

@@ -16,9 +16,9 @@ test('unselected objects keep the previous result during a retry', () => {
   assert.equal(reviewItemProgress({ item_id: 'b', execution: { status: 'ok' } }, progress('running'), true).status, 'ok');
   assert.equal(reviewItemProgress({ ...failed, item_id: 'c' }, progress('running'), true).status, 'error');
 });
-test('completion uses the refreshed result and distinguishes duplicates from SQL failure', () => {
+test('completion uses the refreshed result and duplicate counts alone do not downgrade successful SQL', () => {
   assert.equal(reviewItemProgress({ ...failed, execution: { status: 'ok' } }, progress('queued'), false).status, 'ok');
-  assert.equal(reviewItemProgress({ ...failed, execution: { status: 'ok' }, checks: { duplicate_groups: 2 } }, null, false).status, 'warning');
+  assert.equal(reviewItemProgress({ ...failed, execution: { status: 'ok' }, checks: { duplicate_groups: 2 } }, null, false).status, 'ok');
   assert.equal(reviewItemProgress(failed, null, false).status, 'error');
   assert.equal(reviewItemProgress({ item_id: 'v', is_clickhouse_view: true }, null, false).status, 'skipped');
 });

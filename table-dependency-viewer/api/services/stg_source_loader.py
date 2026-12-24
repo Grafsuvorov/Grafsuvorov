@@ -71,7 +71,7 @@ def source_load_entity_names(value: Any) -> list[str]:
     result: list[str] = []
     seen: set[str] = set()
     for part in str(value or "").split(","):
-        entity_name = part.strip()
+        entity_name = part.strip().upper()
         key = entity_name.lower()
         if entity_name and key not in seen:
             seen.add(key)

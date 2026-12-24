@@ -31,7 +31,7 @@ def sorted_entity_names(values) -> list[str]:
     candidates = re.split(r'[,;\n]+', values) if isinstance(values, str) else values or []
     unique = {}
     for candidate in candidates:
-        name = str(candidate).strip()
+        name = str(candidate).strip().upper()
         if not name:
             continue
         if not re.fullmatch(r'\w[\w .-]*', name):

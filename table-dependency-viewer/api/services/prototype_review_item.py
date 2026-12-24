@@ -96,7 +96,7 @@ def resolve_prototype_review_item(
         entity_names_seen.add(key)
         entity_names.append(value)
     entity_name = (
-        str(fallback_entity_name or "").strip()
+        str(fallback_entity_name or "").strip().upper()
         or (", ".join(entity_names) if entity_names else str((meta or {}).get("entity_name") or "").strip())
         or None
     )

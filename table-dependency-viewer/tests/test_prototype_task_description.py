@@ -4,6 +4,15 @@ from test_prototype_source_batch import description, load
 
 
 class TaskDescriptionTests(unittest.TestCase):
+    def test_all_setting_keeps_resolved_field_diff_and_distinct_dq_key(self):
+        source = {**load(), 'fields': 'ALL', 'resolved_fields': 'ID,NEW_FIELD',
+                  'primary_key': 'MANDT,ID', 'target_unique_key': 'ID',
+                  'change_snapshot': {'existed': True, 'fields': ['ID']}}
+        text = source_load_description(source, 1)
+        self.assertIn('**Добавленные поля:** NEW_FIELD', text)
+        self.assertIn('**Ключ загрузки:** MANDT,ID', text)
+        self.assertIn('**Уникальный ключ для DQ:** ID', text)
+
     def test_combined_task_follows_pipeline_even_with_sources_added_after_diff(self):
         schemas = ['dm_view','dm','dm_calc','dds','ods','dict_ods','dict_stg','stg']
         items = [{'target_fqn':schema+'.diff_object','entity_name':'DAILY','key_attributes':['ID']} for schema in schemas]

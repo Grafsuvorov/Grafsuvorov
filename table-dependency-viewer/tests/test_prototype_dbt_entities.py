@@ -288,7 +288,7 @@ class JdbcSourceRegistryTests(unittest.TestCase):
             self.assertIn('source_table_name: /RUSAL/LFA1_HIST', content)
             self.assertIn('source_filter: |-\n      "MANDT" = \'700\'\n      and "LIFNR" is not null', content)
             self.assertIn('    - "MANDT"\n    - "LIFNR"\n    - "ENDDA"', content)
-            expected_tags = "['dict_stg', 'ENTITY_NAME', 'oracle_perptr2db']" if mode == 'ohd' else '["dict_stg", "ENTITY_NAME"]'
+            expected_tags = "['dict_stg', 'ENTITY_NAME', 'oracle_perptr2db']" if mode == 'ohd' else '["dict_stg", "ENTITY_NAME", "oracle_perptr2db"]'
             self.assertIn('tags: ' + expected_tags, content)
             self.assertIn('  entity:\n    - ENTITY_NAME', content)
             self.assertIn('check_type: "duplicates"', content)
@@ -298,6 +298,34 @@ class JdbcSourceRegistryTests(unittest.TestCase):
             'source_filter': 'ID > 0', 'source_server_alias': 'oracle_perptr2db'}})
         self.assertEqual(meta['source_filter'], 'ID > 0')
         self.assertEqual(meta['source_table_name'], '/RUSAL/LFA1_HIST')
+
+    def test_source_and_target_keys_and_projection_round_trip_in_both_contours(self):
+        import yaml
+        for mode in ('khd', 'ohd'):
+            for schema in ('stg', 'dict_stg'):
+                with self.subTest(mode=mode, schema=schema):
+                    load = self.load(mode)
+                    load.update(target_schema=schema, primary_key='MANDT, EBELN, EBELP',
+                                target_unique_key='EBELN, EBELP', fields='EBELN, EBELP, /BIC/ATTR_01')
+                    relation = yaml.safe_load(build_registry_yaml(source_dbt_items([load])[0]))['relation']
+                    self.assertEqual(relation['unique_key'], ['EBELN', 'EBELP'])
+                    self.assertEqual(relation['source']['source_unique_key'], ['MANDT', 'EBELN', 'EBELP'])
+                    self.assertEqual(relation['source']['source_columns'], ['EBELN', 'EBELP', '/BIC/ATTR_01'])
+                    metadata, origin = source_loader_metadata(relation)
+                    self.assertEqual(metadata['primary_key'], '"MANDT" || "EBELN" || "EBELP"')
+                    self.assertEqual(metadata['target_unique_key'], '"EBELN" || "EBELP"')
+                    self.assertEqual(metadata['fields'], 'EBELN,EBELP,/BIC/ATTR_01')
+                    self.assertEqual(origin, 'yaml')
+
+    def test_all_source_fields_publish_empty_list_and_restore_without_sql_override(self):
+        import yaml
+        for value in ('ALL', 'all', ' ALL ', ''):
+            load = {**self.load('khd'), 'fields': value}
+            relation = yaml.safe_load(build_registry_yaml(source_dbt_items([load])[0]))['relation']
+            self.assertEqual(relation['source']['source_columns'], [])
+            metadata, origin = source_loader_metadata(relation, "SELECT loader(v_fields_list := 'OLD_FIELD');")
+            self.assertEqual(metadata['fields'], 'ALL')
+            self.assertEqual(origin, 'yaml')
 
     def test_registry_only_source_resolves_server_id_without_a_sql_model(self):
         from api.services.stg_source_loader import restore_source_server_id

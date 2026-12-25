@@ -29,7 +29,7 @@ def source_load_description(load, index):
     snapshot = load.get('change_snapshot')
     if hasattr(snapshot, 'model_dump'):
         snapshot = snapshot.model_dump()
-    after = source_fields(load.get('fields', 'ALL'))
+    after = source_fields(load.get('resolved_fields') or load.get('fields', 'ALL'))
     before = source_fields((snapshot or {}).get('fields'))
     added = [field for field in after if field not in before] if after is not None and snapshot else []
     removed = [field for field in before if field not in after] if after is not None and snapshot else []
@@ -43,6 +43,7 @@ def source_load_description(load, index):
         f'**Источник:** {load.get("source_schema")}.{load.get("source_table")};',
         f'**Сервер источника:** {server_name};', f'**Расписание:** {load.get("entity_name")};',
         f'**Ключ загрузки:** {load.get("primary_key") or "—"}',
+        f'**Уникальный ключ для DQ:** {load.get("target_unique_key") or load.get("primary_key") or "—"}',
         f'**Распределение:** {load.get("distribution_field") or "RN"}',
         f'**Фильтр источника:** {load.get("source_filter") or "без фильтра"}',
         f'**Поля источника:** {", ".join(after) if after is not None else "ALL — полный список не получен"}']

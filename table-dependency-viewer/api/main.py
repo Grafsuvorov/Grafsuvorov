@@ -2008,7 +2008,7 @@ def get_admin_prototype_source_tables(target_schema: str, request: Request, mode
 
 
 def get_admin_prototype_source_table_details(target_schema: str, target_table: str, request: Request, mode: str = "khd"):
-    """Restore source settings from the owning framework, fields from DEV."""
+    """Restore source settings from the owning framework's metadata."""
     from .services.stg_source_loader import source_loader_metadata, restore_source_server_id
     from .services.prototype_review_dbt import dbt_registry_path
     from .services.dbt_metadata_layout import MetadataRepository
@@ -2099,16 +2099,18 @@ def get_admin_prototype_source_table_details(target_schema: str, target_table: s
                 except MetaWorkspaceObjectNotFoundError:
                     pass
 
-            metadata, _ = source_loader_metadata(metadata, saved_sql)
+            metadata, fields_origin = source_loader_metadata(metadata, saved_sql)
             metadata = restore_source_server_id(source_engine, metadata)
             # list_target_tables excludes RN and the five audit/system columns.
-            if selected and not selected.get("fields"):
+            if metadata_source != "dbt" and selected and not selected.get("fields"):
                 raise ValueError(f"В DEV-таблице {target_schema}.{table_name} нет несистемных полей для подстановки")
-            metadata["fields"] = selected["fields"] if selected else "ALL"
+            if metadata_source != "dbt":
+                metadata["fields"] = selected["fields"] if selected else "ALL"
+                fields_origin = "dev" if selected else "unspecified"
             return {
                 "found": bool(selected or meta_row or metadata_source == "dbt"),
                 "table_name": table_name, "fields": metadata["fields"],
-                "fields_source": "dev" if selected else "unspecified",
+                "fields_source": fields_origin,
                 "metadata_source": metadata_source,
                 "primary_key": metadata.get("primary_key") or "",
                 "entity_id": (meta_row or {}).get("entity_id"),
@@ -2148,11 +2150,11 @@ def run_admin_prototype_source_load(payload, request: Request):
         if not entity_names:
             raise ValueError("Заполните обязательное поле «Сущность / расписание»")
         if getattr(payload, "mode", "khd") == "ohd":
-            from .services.prototype_source_batch import source_keys
+            from .services.prototype_source_batch import source_target_keys
             with _prototype_source_engine("ohd") as source_engine:
                 result = run_source_loader(source_engine, payload.model_dump())
             result.update(target_fqn=f"{payload.target_schema}.{payload.target_table}",
-                          key_attributes=source_keys(payload.model_dump()), yaml_content="", yaml_contents={},
+                          key_attributes=source_target_keys(payload.model_dump()), yaml_content="", yaml_contents={},
                           entity_name=", ".join(entity_names), entity_names=entity_names)
             return result
         primary_entity_name = entity_names[0]

@@ -119,6 +119,7 @@ class PrototypeReviewSourceLoadPayload(PrototypeReviewModePayload):
     source_filter: str = ""
     distribution_field: str = "RN"
     primary_key: str
+    target_unique_key: str = ""
     entity_name: str = ""
     change_comment: str = ""
 
@@ -130,6 +131,7 @@ class PrototypeSourceChangeSnapshot(BaseModel):
 
 class PrototypeReviewSourceLoadIssuePayload(PrototypeReviewSourceLoadPayload):
     change_snapshot: Optional[PrototypeSourceChangeSnapshot] = None
+    resolved_fields: str = ""
     yaml_content: str = ""
     yaml_contents: Optional[Dict[str, str]] = None
     recreate_sql: str = ""

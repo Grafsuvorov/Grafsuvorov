@@ -3,11 +3,10 @@ relation:
   schema_name: dict_stg
   # наименование таблицы
   table_name: TR2_/RUSAL/LFA1_HIST
-  tags: ["dict_stg", "ENTITY_NAME"]
+  tags: ["dict_stg", "ENTITY_NAME", "oracle_perptr2db"]
   # тип scd (scd1, scd2)
   scd_type: scd1
-  unique_key: # список полей уникального ключа
-    - "MANDT"
+  unique_key: # ключ целевой таблицы для DQ, не для загрузки в стейдж
     - "LIFNR"
     - "ENDDA"
   entity:
@@ -20,6 +19,14 @@ relation:
       "MANDT" = '700'
     source_schema_name: SAPSR3
     source_table_name: /RUSAL/LFA1_HIST
+    source_unique_key: # v_pk из etl_source_to_greenplum_new
+      - "MANDT"
+      - "LIFNR"
+      - "ENDDA"
+    source_columns: # fields_list; [] означает все поля (ALL)
+      - "LIFNR"
+      - "ENDDA"
+      - "ATTR_01"
 dq:
   - check_type: "duplicates"
     detail_store_flag: true

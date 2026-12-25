@@ -217,16 +217,27 @@ def source_loader_metadata(metadata: dict, sql: str = "") -> tuple[dict, str]:
         result.setdefault("distribution_field", "RN")
     projection = next((result.get(key) for key in ("fields", "fields_list", "source_fields", "source_fields_list")
                        if result.get(key)), None)
+    # An empty dbt projection explicitly means all source columns. Never
+    # substitute the current physical DEV schema for this saved setting.
+    registry_projection = "source_columns" in result
+    if registry_projection:
+        projection = result["source_columns"] or "ALL"
     if isinstance(projection, list):
         projection = ",".join(str(item).strip() for item in projection if str(item).strip())
     origin = "yaml" if projection else "unspecified"
     saved = source_loader_parameters_from_sql(sql)
-    if not projection and saved.get("fields"):
+    if not registry_projection and not projection and saved.get("fields"):
         projection, origin = saved["fields"], "sql"
     for key, value in saved.items():
         if value and not result.get(key):
             result[key] = value
     result["fields"] = str(projection or "ALL")
+    if result.get("source_unique_key"):
+        result["primary_key"] = _primary_key_expression(
+            ",".join(result["source_unique_key"]))
+    if result.get("unique_key"):
+        result["target_unique_key"] = _primary_key_expression(
+            ",".join(result["unique_key"]))
     return result, origin
 
 
@@ -413,6 +424,8 @@ def run_source_loader(engine, payload: dict[str, Any]) -> dict[str, Any]:
     target_table = _identifier(payload.get("target_table"), "Таблица target")
     distribution_field = _identifier(payload.get("distribution_field") or "RN", "Ключ распределения")
     primary_key = _primary_key_expression(payload.get("primary_key"))
+    if payload.get("target_unique_key"):
+        _primary_key_expression(payload["target_unique_key"])
     fields = _fields(payload.get("fields"))
     try:
         server_id = int(payload.get("server_id"))

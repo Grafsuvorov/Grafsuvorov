@@ -3,7 +3,7 @@ import SuggestionInput from "./ui/SuggestionInput.jsx";
 import { adminApi } from "../api/admin.js";
 import { summarizeSourceBatch, sourceTargetKey, sourceDetailsForm, sourceTaskWarning, combinedTaskLabel, lookupPrototypeParentIssue } from "../utils/prototypeSourceBatch.js";
 
-const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", entity_name: "", change_comment: "" };
+const INITIAL = { target_schema: "stg", target_table: "", source_schema: "", source_table: "", server_id: "", fields: "ALL", source_filter: "", distribution_field: "RN", primary_key: "", target_unique_key: "", entity_name: "", change_comment: "" };
 
 const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onReady, onBusy, onLookupBusy }, ref) {
   const [form, setForm] = useState(INITIAL);
@@ -89,9 +89,9 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
       setResult(response);
       if (response?.status !== "ok") throw new Error(response?.error || "Генерация не завершилась успешно");
       if (!response.recreate_sql || (!isOhd && !response.yaml_content)) throw new Error("Функция не вернула полный SQL/YAML. Проверьте результат генерации");
-      if (form.fields.trim().toUpperCase() === "ALL" && response.fields) setForm((prev) => ({ ...prev, fields: response.fields }));
       if (originalSnapshot.current === null && response.change_snapshot) originalSnapshot.current = response.change_snapshot;
-      generatedLoad.current = { ...form, mode, server_id: Number(form.server_id), fields: response.fields || form.fields,
+      generatedLoad.current = { ...form, mode, server_id: Number(form.server_id),
+        resolved_fields: response.fields || "",
         change_snapshot: originalSnapshot.current,
         load_status: response.status, yaml_content: response.yaml_content || "", yaml_contents: response.yaml_contents || {},
         recreate_sql: response.recreate_sql, insert_sql: response.insert_sql || "", truncate_sql: response.truncate_sql || "" };
@@ -109,14 +109,15 @@ const SourceLoadEditor = forwardRef(function SourceLoadEditor({ mode, rowId, onR
     <div className="prototype-step-grid">
       <label className="prototype-step-field"><span className="slow-select-label">Схема target</span><select className="slow-entity-select" value={form.target_schema} onChange={(e) => change("target_schema", e.target.value)}><option>stg</option><option>dict_stg</option></select></label>
       <label className="prototype-step-field"><span className="slow-select-label">Таблица target</span><SuggestionInput className="slow-entity-select" aria-label="Таблица target" options={tables.map(t=>t.table_name)} value={form.target_table} onValueChange={value=>change("target_table",value)} placeholder="Новая или существующая таблица" />
-        <span className="muted">{lookup?.status === "loading" ? "Проверяем target и подставляем параметры…" : lookup?.status === "found" ? `Параметры: ${lookup.metadataSource === "dbt" ? "dbt YAML" : lookup.metadataSource === "etl" ? "ETL YAML" : "сохранённые настройки не найдены"}. Поля: ${lookup.fieldsSource === "dev" ? "таблица в DEV, без системных колонок" : "таблицы в DEV нет, ALL"}.` : lookup?.status === "new" ? "Таблица не найдена в DEV — будет создана новая." : "Введите имя или выберите существующую таблицу из подсказок."}</span>
+        <span className="muted">{lookup?.status === "loading" ? "Проверяем target и подставляем параметры…" : lookup?.status === "found" ? `Параметры: ${lookup.metadataSource === "dbt" ? "dbt YAML" : lookup.metadataSource === "etl" ? "ETL YAML" : "сохранённые настройки не найдены"}. Поля: ${lookup.metadataSource === "dbt" ? "настройки источника из dbt YAML; пустой список — ALL" : lookup.fieldsSource === "dev" ? "таблица в DEV, без системных колонок" : "таблицы в DEV нет, ALL"}.` : lookup?.status === "new" ? "Таблица не найдена в DEV — будет создана новая." : "Введите имя или выберите существующую таблицу из подсказок."}</span>
         {lookup?.status === "error" && <span className="page-error">Не удалось проверить target: {lookup.message}</span>}
       </label>
       {input("source_schema", "Схема источника", "SAPSR3")}
       {input("source_table", "Таблица источника", "/BIC/ATR_TO13000")}
       <div>{input("entity_name", "Сущности / расписания *", "TRANSPORTATION, TWO_HOURS")}<span className="muted">Несколько — через запятую.</span></div>
       <label className="prototype-step-field"><span className="slow-select-label">Фильтр источника для dbt (необязательно)</span><textarea className="slow-entity-select" value={form.source_filter} onChange={(e) => change("source_filter", e.target.value)} placeholder={`"MANDT" = '700'`} /></label>
-      <div>{input("primary_key", "Первичный ключ", "REQUEST, DATAPAKID, RECORD")}<span className="muted">Несколько полей — через запятую или ||.</span></div>
+      <div>{input("primary_key", "Ключ источника *", "MANDT, EBELN, EBELP")}<span className="muted">Поля для распределения загрузки. Несколько — через запятую или ||.</span></div>
+      <div>{input("target_unique_key", "Уникальный ключ целевой таблицы для DQ", "EBELN, EBELP")}<span className="muted">Если пусто, используется ключ источника.</span></div>
       {input("distribution_field", "Ключ распределения", "RN")}
       <label className="prototype-step-field"><span className="slow-select-label">Сервер источника</span><select className="slow-entity-select" value={form.server_id} onChange={(e) => change("server_id", e.target.value)}><option value="">Выберите сервер</option>{servers.map((s) => <option key={s.server_id} value={s.server_id}>{s.server_name} · ID {s.server_id}</option>)}</select></label>
       <label className="prototype-step-field prototype-source-fields"><span className="slow-select-label">Поля источника</span><textarea className="slow-entity-select" value={form.fields} onChange={(e) => change("fields", e.target.value)} /><span className="muted">ALL или список полей. Изменение параметров требует повторной генерации только этой таблицы.</span></label>

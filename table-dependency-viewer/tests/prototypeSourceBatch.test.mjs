@@ -99,13 +99,13 @@ test('empty parent dashboard is reported instead of silently preserving unrelate
     'SDS-17', 'ohd'), /HTTP 403/);
 });
 
-test('current details use physical columns while keeping dbt YAML parameters and manual edits', () => {
+test('dbt details restore saved source columns instead of physical DEV columns', () => {
   const form = { fields: 'ALL', primary_key: '', source_filter: '' };
   const details = { fields_source: 'dev', metadata_source: 'dbt', fields: 'Id,/BIC/KEY,Value',
     metadata: { fields: 'STALE_YAML_FIELD', unique_key: ['Id', '/BIC/KEY'], source_schema_name: 'SAPSR3',
       source_table_name: '/RUSAL/TABLE', source_filter: 'ID > 0', source_id: 29, distribution_field: 'RN' } };
   const result = sourceDetailsForm(form, details);
-  assert.equal(result.fields, 'Id,/BIC/KEY,Value');
+  assert.equal(result.fields, 'STALE_YAML_FIELD');
   assert.equal(result.primary_key, '"Id" || "/BIC/KEY"');
   assert.equal(result.source_schema, 'SAPSR3');
   assert.equal(result.source_table, '/RUSAL/TABLE');
@@ -113,4 +113,17 @@ test('current details use physical columns while keeping dbt YAML parameters and
   assert.equal(result.source_filter, 'ID > 0');
   assert.equal(result.distribution_field, 'RN');
   assert.equal(sourceDetailsForm({ ...form, fields: 'MANUAL' }, details, new Set(['fields'])).fields, 'MANUAL');
+});
+
+test('dbt source and DQ keys remain independent and manual changes survive lookup', () => {
+  const details = { metadata_source: 'dbt', fields: 'EBELN,EBELP', metadata: {
+    fields: 'EBELN,EBELP', primary_key: '"MANDT" || "EBELN" || "EBELP"',
+    target_unique_key: '"EBELN" || "EBELP"', unique_key: ['EBELN', 'EBELP']
+  } };
+  const result = sourceDetailsForm({}, details);
+  assert.equal(result.primary_key, '"MANDT" || "EBELN" || "EBELP"');
+  assert.equal(result.target_unique_key, '"EBELN" || "EBELP"');
+  assert.equal(sourceDetailsForm({ target_unique_key: 'CUSTOM' }, details,
+    new Set(['target_unique_key'])).target_unique_key, 'CUSTOM');
+  assert.equal(sourceDetailsForm({}, { ...details, metadata: { ...details.metadata, fields: 'ALL' } }).fields, 'ALL');
 });

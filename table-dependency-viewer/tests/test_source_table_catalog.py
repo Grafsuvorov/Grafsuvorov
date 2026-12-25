@@ -93,20 +93,21 @@ class SourceTableDetailsTests(unittest.TestCase):
                 'unique_key': ['Id', '/BIC/KEY'], 'fields': 'YAML_OLD_FIELD', 'distributed_by': '\"RN\"',
                 'source': {'source_type': 'jdbc', 'source_server_alias': 'dbt_oracle',
                     'source_schema_name': 'SAPSR3', 'source_table_name': '/RUSAL/SOURCE',
+                    'source_unique_key': ['MANDT', 'Id'], 'source_columns': ['Id', 'SOURCE_ONLY'],
                     'source_filter': '\"MANDT\" = \'700\''}}})),
         }
         namespace.update({key: 'fixture' for key in ['ENTITY_META_GIT_REPO','ENTITY_META_GIT_META_ROOT','META_WORKSPACE_ROOT','PROTOTYPE_ETL_BASE_BRANCH']})
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'api/main.py', 'exec'), namespace)
         return namespace, namespace[node.name], prod, dev
 
-    def test_migrated_khd_uses_only_dbt_settings_and_physical_fields_in_both_schemas(self):
+    def test_migrated_khd_uses_dbt_source_settings_in_both_schemas(self):
         for schema in ('stg', 'dict_stg'):
             with self.subTest(schema=schema):
                 ns, lookup, prod, dev = self.fixture(schema=schema)
                 result = lookup(schema, 'existing', None)
                 self.assertEqual(result['metadata_source'], 'dbt')
-                self.assertEqual(result['fields_source'], 'dev')
-                self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
+                self.assertEqual(result['fields_source'], 'yaml')
+                self.assertEqual(result['fields'], 'Id,SOURCE_ONLY')
                 self.assertEqual(result['metadata']['fields'], result['fields'])
                 self.assertEqual(result['metadata']['source_schema_name'], 'SAPSR3')
                 self.assertEqual(result['metadata']['source_table_name'], '/RUSAL/SOURCE')
@@ -133,10 +134,10 @@ class SourceTableDetailsTests(unittest.TestCase):
         for schema in ('stg', 'dict_stg'):
             ns, lookup, prod, _ = self.fixture(schema=schema)
             result = lookup(schema, 'existing', None, mode='ohd')
-            self.assertEqual(result['fields_source'], 'dev')
+            self.assertEqual(result['fields_source'], 'yaml')
             self.assertEqual(result['metadata_source'], 'dbt')
             self.assertEqual(result['entity_name'], 'DAILY')
-            self.assertEqual(result['fields'], 'Id,/BIC/KEY,Value')
+            self.assertEqual(result['fields'], 'Id,SOURCE_ONLY')
             self.assertEqual(result['metadata']['source_id'], 29)
             prod.connect.assert_not_called()
             ns['DbtEntityLookup'].assert_not_called()
@@ -161,7 +162,7 @@ class SourceTableDetailsTests(unittest.TestCase):
             result=lookup('stg','Existing',None,mode=mode)
             self.assertEqual(result['entity_name'],'DAILY')
             self.assertEqual(result['metadata_source'],'dbt')
-            self.assertEqual(result['fields'],'Id,/BIC/KEY,Value')
+            self.assertEqual(result['fields'],'Id,SOURCE_ONLY')
             if mode=='ohd':prod.connect.assert_not_called()
         self.assertEqual(result['metadata_source'], 'dbt')
         ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
@@ -184,13 +185,32 @@ class SourceTableDetailsTests(unittest.TestCase):
         self.assertEqual(result['fields'], 'ALL')
         self.assertEqual(result['metadata_source'], 'none')
 
-    def test_missing_dev_table_does_not_restore_stale_yaml_projection(self):
+    def test_missing_dev_table_restores_saved_dbt_source_projection(self):
         ns, lookup, _, _ = self.fixture(tables=[])
         result = lookup('stg', 'Existing', None)
         self.assertTrue(result['found'])
-        self.assertEqual(result['fields'], 'ALL')
-        self.assertEqual(result['fields_source'], 'unspecified')
+        self.assertEqual(result['fields'], 'Id,SOURCE_ONLY')
+        self.assertEqual(result['fields_source'], 'yaml')
         self.assertEqual(result['metadata']['unique_key'], ['Id', '/BIC/KEY'])
+
+    def test_dbt_all_fields_and_both_keys_do_not_depend_on_physical_dev_columns(self):
+        import json
+        for mode in ('khd', 'ohd'):
+            for projection in ([], None, 'missing'):
+                ns, lookup, _, _ = self.fixture(tables=[{'table_name': 'Existing', 'fields': ''}])
+                registry = json.loads(ns['_prototype_gitlab_file_content'].return_value)
+                relation = registry['relation']
+                relation.pop('fields')
+                if projection == 'missing':
+                    relation['source'].pop('source_columns')
+                else:
+                    relation['source']['source_columns'] = projection
+                ns['_prototype_gitlab_file_content'].return_value = json.dumps(registry)
+                result = lookup('stg', 'Existing', None, mode=mode)
+                self.assertEqual(result['fields'], 'ALL')
+                self.assertEqual(result['metadata']['primary_key'], '"MANDT" || "Id"')
+                self.assertEqual(result['metadata']['target_unique_key'], '"Id" || "/BIC/KEY"')
+                ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
 
     def test_migrated_missing_registry_or_token_never_falls_back_to_etl(self):
         for missing in ('registry', 'token', 'wrong_object', 'git_error'):
@@ -205,7 +225,7 @@ class SourceTableDetailsTests(unittest.TestCase):
             ns['read_meta_workspace_branch_gp_bundle'].assert_not_called()
 
     def test_exact_physical_spelling_wins_and_system_only_table_is_not_all(self):
-        ns, lookup, _, _ = self.fixture(tables=[
+        ns, lookup, _, _ = self.fixture(moved=False, tables=[
             {'table_name': 'EXISTING', 'fields': 'Wrong'}, {'table_name': 'Existing', 'fields': 'Right'}])
         self.assertEqual(lookup('stg', 'Existing', None)['fields'], 'Right')
         ns['list_target_tables'].return_value = [{'table_name':'Existing','fields':''}]

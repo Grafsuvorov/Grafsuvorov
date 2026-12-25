@@ -292,7 +292,7 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
     lines = ["relation:", "  # наименование схемы", f"  schema_name: {schema_name}", "  # наименование таблицы", f"  table_name: {table_name}", "  # тип scd (scd1, scd2)", f"  scd_type: {scd_type}", "  unique_key: # список полей уникального ключа", *[f"    - {value}" for value in unique_key]]
     source = item.get("source") if schema_name.lower() in {"stg", "dict_stg"} else None
     if source:
-        tags = list(dict.fromkeys([schema_name, *entities, source["source_server_alias"]] if ohd else [schema_name, *entities]))
+        tags = list(dict.fromkeys([schema_name, *entities, source["source_server_alias"]]))
         tag_list = "[" + ", ".join("'" + str(tag).replace("'", "''") + "'" for tag in tags) + "]" if ohd else json.dumps(tags, ensure_ascii=False)
         lines.insert(5, f"  tags: {tag_list}")
         # JDBC STG registries always use SCD1 and the technical RN column.
@@ -312,6 +312,13 @@ def build_registry_yaml(item: dict[str, Any], *, source_target_fqn: str = "") ->
         lines.extend(["    source_filter: |-", *[f"      {line}" for line in source_filter.splitlines()]] if source_filter else ['    source_filter: ""'])
         lines.extend([f"    source_schema_name: {_source_yaml_identifier(source['source_schema_name'])}",
                       f"    source_table_name: {_source_yaml_identifier(source['source_table_name'])}"])
+        source_keys = source.get("source_unique_key") or unique_key
+        lines.extend(["    source_unique_key: # ключ источника для распределения загрузки (v_pk)",
+                      *[f"      - {json.dumps(value, ensure_ascii=False)}" for value in source_keys]])
+        source_columns = source.get("source_columns") or []
+        lines.extend(["    source_columns: # поля источника для загрузки (fields_list)",
+                      *[f"      - {json.dumps(value, ensure_ascii=False)}" for value in source_columns]]
+                     if source_columns else ["    source_columns: [] # все поля источника (ALL)"])
     lines.extend(["dq:", '  - check_type: "duplicates"', "    detail_store_flag: true", "    detail_store_limit: null"])
     if dq_filter:
         lines.append(f"    filter: {json.dumps(dq_filter, ensure_ascii=False)}")

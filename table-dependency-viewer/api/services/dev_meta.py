@@ -531,8 +531,8 @@ def generate_dev_meta_yaml(
             "table_settings": "index_granularity = 8192",
             "table_comment": str(table_comment) if table_comment else None,
             "settings_external_table": {
-                "max_threads": 20,
-                "max_insert_threads": 20,
+                "max_threads": 10,
+                "max_insert_threads": 10,
                 "input_format_parallel_parsing": 0,
             },
             "load_type": "full",

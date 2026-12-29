@@ -100,13 +100,15 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(result[f'{ROOT}/dm/BETA/dm.orders.sql'],'KEEP SQL')
         self.assertEqual(yaml.safe_load(result[f'{ROOT}/dm/GAMMA/dm.orders.yml'])['relation']['path'],'dm/BETA/dm.orders.yml')
 
-    def test_stg_has_registry_and_aliases_without_loader_sql(self):
+    def test_stg_has_registry_aliases_and_loader_sql_with_model_name(self):
         git=Git({})
         git.publish([item(target_fqn='stg.orders',source_load_sql='select tech_etl.loader();',source={'source_server_alias':'oracle','source_schema_name':'SRC','source_table_name':'ORDERS'})])
         files=git.branches['feature/DWH-42']
         self.assertIn(f'{ROOT}/stg/ALPHA/stg.orders.yml',files)
         self.assertIn(f'{ROOT}/stg/ZETA/stg.orders.yml',files)
-        self.assertFalse(any(path.startswith(ROOT) and path.endswith('.sql') for path in files))
+        model_path=paths.dbt_model_sql_path('stg','orders','ALPHA')
+        self.assertEqual(files[model_path], '-- dbt-модель: stg_s_orders\nselect tech_etl.loader();\n')
+        self.assertFalse(any('/ZETA/' in path and path.endswith('.sql') for path in files))
 
     def test_different_algorithms_are_kept_under_primary_entity(self):
         git=Git({})
@@ -118,6 +120,42 @@ class LayoutTests(unittest.TestCase):
         self.assertIn('select 1',result[f'{ROOT}/dm/ALPHA/dm.orders.sql'])
         self.assertIn('select 2',result[f'{ROOT}/dm/ALPHA/_variants/ZETA/dm.orders.sql'])
         self.assertNotIn(f'{ROOT}/dm/ZETA/dm.orders.sql',result)
+
+    def test_source_loader_sql_keeps_parameters_moves_with_yaml_and_is_idempotent(self):
+        from api.services.prototype_source_batch import source_dbt_items
+        for mode in ('khd', 'ohd'):
+            for schema in ('stg', 'dict_stg'):
+                with self.subTest(mode=mode, schema=schema):
+                    table = 'TR2_/RUSAL/EKBE'
+                    call = ("select tech_etl.etl_source_to_greenplum_new(\n"
+                            "  v_source_schema_name := 'SAPSR3',\n"
+                            "  v_source_table_name := '/RUSAL/EKBE',\n"
+                            "  v_fields_list := 'EBELN,EBELP',\n"
+                            f"  v_target_schema_name := '{schema.upper()}',\n"
+                            f"  v_target_table_name := '{table}',\n"
+                            "  v_server_id := '29',\n"
+                            "  v_distribution_field := 'RN',\n"
+                            "  v_pk := '\"MANDT\" || \"EBELN\" || \"EBELP\"'\n);")
+                    load = dict(target_schema=schema, target_table=table, primary_key='MANDT,EBELN,EBELP',
+                                fields='EBELN,EBELP', entity_name='ZETA, ALPHA', mode=mode,
+                                source_schema='SAPSR3', source_table='/RUSAL/EKBE',
+                                _source_server={'server_name':'oracle'},
+                                recreate_sql='NOTICE: temporary DDL\n' + call + '\nNOTICE: Status: OK')
+                    old_yaml=paths.dbt_registry_path(schema,table)
+                    old_sql=paths.dbt_model_sql_path(schema,table)
+                    git=Git({old_yaml:yaml.safe_dump({'relation':{'schema_name':schema,'table_name':table,
+                        'entity':['ZETA','ALPHA'],'unique_key':['MANDT','EBELN','EBELP']}}), old_sql:'OLD CALL'})
+                    git.publish(source_dbt_items([load]),mode=mode)
+                    result=git.branches['feature/'+('SDS-42' if mode=='ohd' else 'DWH-42')]
+                    new_sql=paths.dbt_model_sql_path(schema,table,'ALPHA')
+                    self.assertEqual(result[new_sql],f'-- dbt-модель: {schema}_s_tr2_rusalekbe\n'+call+'\n')
+                    self.assertNotIn(old_sql,result)
+                    self.assertNotIn(old_yaml,result)
+                    self.assertEqual(len([p for p in result if p.startswith(ROOT) and p.endswith('.sql')]),1)
+                    self.assertEqual(yaml.safe_load(result[paths.dbt_registry_path(schema,table,'ZETA')]),
+                        {'relation':{'path':f'{schema}/ALPHA/{schema}.tr2_rusalekbe.yml'}})
+                    git.publish(source_dbt_items([load]),mode=mode)
+                    self.assertEqual(len(git.commits),1)
 
     def test_view_has_shared_sql_registry_and_alias_without_dq(self):
         git=Git({});git.publish([item(target_fqn='dm_view.orders',object_type='VIEW',key_attributes=[])],
@@ -160,6 +198,19 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(result[f'{ROOT}/dm/ALPHA/dm.orders.sql'],'KEEP SQL')
         self.assertEqual(yaml.safe_load(result[f'{ROOT}/dm/ALPHA/dm.orders.yml'])['relation']['unique_key'],['NEW_KEY'])
         self.assertNotIn(paths.dbt_registry_path('dm','orders'),result)
+
+    def test_source_key_change_preserves_saved_loader_sql(self):
+        for schema in ('stg','dict_stg'):
+            old_yaml=paths.dbt_registry_path(schema,'orders')
+            old_sql=paths.dbt_model_sql_path(schema,'orders')
+            call=f'-- dbt-модель: {schema}_s_orders\nselect tech_etl.etl_source_to_greenplum_new();\n'
+            content=yaml.safe_dump({'relation':{'schema_name':schema,'table_name':'orders',
+                'entity':['DAILY'],'unique_key':['ID'],'source':{'source_type':'jdbc'}}})
+            git=Git({old_yaml:content,old_sql:call})
+            repo=git.repo()
+            files=key_migration_files(repo,schema,'orders',repo.find(schema,'orders'))
+            moved=next(f for f in files if f['path']==paths.dbt_model_sql_path(schema,'orders','DAILY'))
+            self.assertEqual(moved['after'],call)
 
     def test_safe_entity_and_sap_paths(self):
         self.assertEqual(paths.dbt_registry_path('dict_stg','TR2_/RUSAL/LFA1_HIST','FINANCE'),f'{ROOT}/dict_stg/FINANCE/dict_stg.tr2_rusallfa1_hist.yml')

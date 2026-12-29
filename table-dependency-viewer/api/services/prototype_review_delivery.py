@@ -23,6 +23,7 @@ from .prototype_review_dbt import (
 )
 
 from .dbt_metadata_layout import MetadataRepository, registry_layout
+from .prototype_dbt_entities import get_model_name
 
 
 def publish_dbt_registry(
@@ -96,9 +97,9 @@ def publish_dbt_registry(
         names=sorted_entity_names([name for row in items for name in sorted_entity_names(row.get('entity_names') or row.get('entity_name'))])
         entity_moves={row['_entity_move']['source']:row['_entity_move']['target'] for row in items if row.get('_entity_move')}
         object_type=str(item.get('object_type') or 'TABLE').upper()
-        registry_only=schema_name.lower() in {'stg','dict_stg'} and any(row.get('source_load_sql') for row in items)
+        source_load=schema_name.lower() in {'stg','dict_stg'} and any(row.get('source_load_sql') for row in items)
         previous_algorithms={content.strip() for path,content in old_files.items() if path.endswith('.sql')}
-        preserve_algorithms=not registry_only and not any(row.get('sql_variant_mode')=='shared' for row in items) and (len(previous_algorithms)>1 or any('/_variants/' in path for path in old_files))
+        preserve_algorithms=not source_load and not any(row.get('sql_variant_mode')=='shared' for row in items) and (len(previous_algorithms)>1 or any('/_variants/' in path for path in old_files))
         separate=any(row.get('sql_variant_mode')=='separate' for row in items) or preserve_algorithms
         if separate or not names:
             for path in old_files:
@@ -121,7 +122,7 @@ def publish_dbt_registry(
                 sqls.setdefault(owner,content)
             if primary not in sqls and sqls:
                 sqls[primary]=next(iter(sqls.values()))
-        elif not sqls and legacy_sqls and not registry_only:
+        elif not sqls and legacy_sqls and not source_load:
             contents=set(legacy_sqls.values())
             if len(contents)>1:raise ValueError('Найдены разные SQL-алгоритмы '+target_fqn+'; сопоставьте их сущностям перед переносом')
             sqls[primary]=next(iter(contents))
@@ -142,17 +143,18 @@ def publish_dbt_registry(
         for path,content in registry_files.items():
             if path in dbt_files and dbt_files[path]['target_fqn']!=target_fqn:raise ValueError('Коллизия путей разных объектов: '+path)
             dbt_files[path]={'target_fqn':target_fqn,'file_path':path,'file_kind':'registry','content':content}
-        if not registry_only:
-            for owner,sql in sqls.items():
-                if owner!=primary and primary in sqls and sql.strip()==sqls[primary].strip():continue
-                if separate and owner!=primary:
-                    base=dbt_model_sql_path(schema_name,table_name,primary)
-                    directory,filename=base.rsplit('/',1)
-                    model_path=directory+'/_variants/'+sorted_entity_names([owner])[0]+'/'+filename
-                else:model_path=dbt_model_sql_path(schema_name,table_name,primary)
-                if model_path in dbt_files and dbt_files[model_path].get('content')!=sql:
-                    raise ValueError('Несколько разных SQL претендуют на один файл '+model_path)
-                dbt_files[model_path]={'target_fqn':target_fqn,'file_path':model_path,'file_kind':'model_sql','content':sql}
+        for owner,sql in sqls.items():
+            if owner!=primary and primary in sqls and sql.strip()==sqls[primary].strip():continue
+            if separate and owner!=primary:
+                base=dbt_model_sql_path(schema_name,table_name,primary)
+                directory,filename=base.rsplit('/',1)
+                model_path=directory+'/_variants/'+sorted_entity_names([owner])[0]+'/'+filename
+            else:model_path=dbt_model_sql_path(schema_name,table_name,primary)
+            if source_load:
+                sql=f"-- dbt-модель: {get_model_name(schema_name.lower(),table_name)}\n{sql}"
+            if model_path in dbt_files and dbt_files[model_path].get('content')!=sql:
+                raise ValueError('Несколько разных SQL претендуют на один файл '+model_path)
+            dbt_files[model_path]={'target_fqn':target_fqn,'file_path':model_path,'file_kind':'model_sql','content':sql}
         obsolete.update({path:(target_fqn,content) for path,content in old_files.items() if path not in dbt_files})
         if object_type=='VIEW':continue
         duplicates_path=dbt_duplicates_path(schema_name,table_name)

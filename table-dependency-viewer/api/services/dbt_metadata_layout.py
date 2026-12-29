@@ -156,8 +156,7 @@ def key_migration_files(repository, schema, table, found):
         raise ValueError('В старом dbt YAML не указана сущность. Сначала заполните её в Prototype Review для '+schema+'.'+table)
     primary,desired=registry_layout(schema,table,entities,found['content'])
     existing=repository.object_files(schema,table)
-    if not (schema.lower() in {'stg','dict_stg'} and relation.get('source')):
-        desired.update(relocate_sqls(schema,table,primary,existing))
+    desired.update(relocate_sqls(schema,table,primary,existing))
     main=paths.dbt_registry_path(schema,table,primary)
     files=[{'repository':'dbt','path':path,'before':repository.read(path),
             'kind':'dbt' if path==main else 'copy','template':content,'after':content}
